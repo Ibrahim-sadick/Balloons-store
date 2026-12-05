@@ -5,8 +5,8 @@ import {
   toActivityDto,
   toCategoryDto,
   toEquipmentDto,
-  toLocationDto,
   toMaintenanceDto,
+  toStoreDto,
   toTransactionDtos,
   toUserDto,
   type EquipmentDto,
@@ -83,22 +83,21 @@ export async function listEquipment(
 
 /** Everything the signed-in UI needs on first paint. */
 export async function registerSnapshot(db: Db) {
-  const [items, stockMap, categories, locations, checkouts, maintenance, activity, users] =
-    await Promise.all([
-      db.equipment.findMany({ orderBy: { name: "asc" } }),
-      stockByEquipment(db),
-      db.category.findMany({ orderBy: { name: "asc" } }),
-      db.location.findMany({ orderBy: { name: "asc" } }),
-      loadCheckouts(db),
-      db.maintenanceLog.findMany({ orderBy: { openedOn: "desc" } }),
-      db.activityEvent.findMany({ orderBy: { at: "desc" }, take: 60 }),
-      db.user.findMany({ orderBy: { name: "asc" } }),
-    ])
+  const [items, stockMap, stores, categories, checkouts, maintenance, activity, users] = await Promise.all([
+    db.equipment.findMany({ orderBy: { name: "asc" } }),
+    stockByEquipment(db),
+    db.store.findMany({ orderBy: { name: "asc" } }),
+    db.category.findMany({ orderBy: { name: "asc" } }),
+    loadCheckouts(db),
+    db.maintenanceLog.findMany({ orderBy: { openedOn: "desc" } }),
+    db.activityEvent.findMany({ orderBy: { at: "desc" }, take: 60 }),
+    db.user.findMany({ orderBy: { name: "asc" } }),
+  ])
 
   return {
     equipment: buildEquipment(items, stockMap, nextDueFrom(checkouts), ""),
+    stores: stores.map(toStoreDto),
     categories: categories.map(toCategoryDto),
-    locations: locations.map(toLocationDto),
     transactions: sortTransactions(checkouts.flatMap(toTransactionDtos)),
     maintenance: maintenance.map(toMaintenanceDto),
     activity: activity.map(toActivityDto),
@@ -107,8 +106,8 @@ export async function registerSnapshot(db: Db) {
 }
 
 /**
- * The part of the snapshot a check-out or a repair can change. Users, categories
- * and locations only move when someone edits settings, so refreshing after every
+ * The part of the snapshot a check-out or a repair can change. Users, stores and
+ * categories only move when someone edits settings, so refreshing after every
  * movement on the ledger stays small.
  */
 export async function ledgerSnapshot(db: Db) {

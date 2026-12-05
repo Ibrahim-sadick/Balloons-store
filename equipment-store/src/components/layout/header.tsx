@@ -5,6 +5,8 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { ChevronRight, LogOut, Menu, Search } from "lucide-react"
 import { startNavProgress } from "@/lib/nav-progress"
+import { reportLabel } from "@/lib/reports"
+import { storeLabel } from "@/lib/stores"
 import { startSignOut } from "@/lib/sign-out-veil"
 import { useStore } from "@/lib/store"
 
@@ -33,7 +35,7 @@ export function AppHeader({
 }) {
   const pathname = usePathname()
   const router = useRouter()
-  const { equipment, categories, signOut } = useStore()
+  const { equipment, stores, signOut } = useStore()
   const { query, setQuery } = useEquipmentSearch()
   const [open, setOpen] = React.useState(false)
   const [signOutOpen, setSignOutOpen] = React.useState(false)
@@ -42,10 +44,9 @@ export function AppHeader({
   const logoutRef = React.useRef<HTMLDivElement>(null)
   const needle = query.trim().toLowerCase()
   const matches = needle
-    ? equipment.filter((item) => {
-        const category = categories.find((entry) => entry.id === item.categoryId)
-        return [item.name, item.assetTag, item.serialNumber, category?.name ?? ""].join(" ").toLowerCase().includes(needle)
-      })
+    ? equipment.filter((item) =>
+        [item.name, item.assetTag, item.serialNumber].join(" ").toLowerCase().includes(needle),
+      )
     : []
 
   React.useEffect(() => {
@@ -102,38 +103,67 @@ export function AppHeader({
   // Searching while the register is already open only filters it, so that jump
   // is immediate; the line is for a change of section.
   const jumpToRegister = (href: string) => {
-    if (pathname === "/equipment") {
+    if (pathname.startsWith("/store/")) {
       router.push(href)
       return
     }
     startNavProgress(() => router.push(href))
   }
 
-  const openInRegister = (assetTag: string) => {
+  // Every item sits in one section, so a hit opens that section's register with
+  // the tag already typed into the filter.
+  const sectionPath = (storeId: string) => {
+    const slug = stores.find((item) => item.id === storeId)?.slug
+    return slug ? `/store/${slug}` : "/store/balloon"
+  }
+
+  const openInRegister = (item: { assetTag: string; storeId: string }) => {
     setOpen(false)
-    jumpToRegister(`/equipment?q=${encodeURIComponent(assetTag)}`)
+    jumpToRegister(`${sectionPath(item.storeId)}?q=${encodeURIComponent(item.assetTag)}`)
   }
 
   const labels: Record<string, string> = {
     "/dashboard": "Dashboard",
-    "/equipment": "Equipment",
-    "/transactions": "Check In & Check Out",
+    "/store": "Store",
+    "/transactions": "Movement",
     "/maintenance": "Maintenance",
     "/reports": "Reports",
     "/settings": "Settings",
   }
-  // A nested route keeps its section in the trail, and the register answers for
-  // the last step: a scanned tag reads "Store › Equipment › Helment" rather
-  // than falling back to "Store › Store".
+  // A nested route keeps its section in the trail, and the store answers for
+  // the last step: a scanned tag reads "Store › Helment", a store page reads
+  // "Store › Mechanics Store".
   const section = Object.keys(labels).find((href) => pathname === href || pathname.startsWith(`${href}/`))
-  const nested = section && pathname !== section ? pathname.slice(section.length + 1) : ""
-  const crumbs: { href: string; label: string }[] =
-    section && nested
-      ? [
-          { href: section, label: labels[section] },
-          { href: pathname, label: equipment.find((item) => item.id === nested)?.name ?? "Record" },
-        ]
-      : [{ href: pathname, label: section ? labels[section] : "Store" }]
+  const crumbs: { href: string; label: string }[] = (() => {
+    if (!section) return [{ href: pathname, label: "Store" }]
+    if (pathname === section) return [{ href: pathname, label: labels[section] }]
+    const rest = pathname.slice(section.length + 1)
+    // Store and Movement both open their stores one after another, so the store
+    // answers for the last step of the trail.
+    if (section === "/store" || section === "/transactions") {
+      const recordId = rest.startsWith("item/") ? rest.slice("item/".length) : ""
+      return [
+        { href: section, label: labels[section] },
+        {
+          href: pathname,
+          label: recordId
+            ? (equipment.find((item) => item.id === recordId)?.name ?? "Record")
+            : (stores.find((store) => store.slug === rest)?.name ?? storeLabel(rest)),
+        },
+      ]
+    }
+    // Reports open one route per report, so the trail names the one being read.
+    if (section === "/reports") {
+      return [
+        { href: section, label: labels[section] },
+        { href: pathname, label: `${reportLabel(rest)} report` },
+      ]
+    }
+    return [
+      { href: section, label: labels[section] },
+      { href: pathname, label: "Record" },
+    ]
+  })()
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-3 lg:px-4">
@@ -167,8 +197,8 @@ export function AppHeader({
         <input
           ref={inputRef}
           value={query}
-          placeholder="Search equipment"
-          aria-label="Search equipment"
+          placeholder="Search items"
+          aria-label="Search items"
           onChange={(event) => {
             setQuery(event.target.value)
             setOpen(true)
@@ -182,11 +212,13 @@ export function AppHeader({
             if (event.key !== "Enter") return
             event.preventDefault()
             if (matches.length === 1) {
-              openInRegister(matches[0].assetTag)
+              openInRegister(matches[0])
               return
             }
             setOpen(false)
-            jumpToRegister(needle ? `/equipment?q=${encodeURIComponent(query.trim())}` : "/equipment")
+            jumpToRegister(
+              needle ? `${sectionPath(matches[0]?.storeId ?? "")}?q=${encodeURIComponent(query.trim())}` : "/store/balloon",
+            )
           }}
           className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 pr-14 pl-8 text-[12px] font-normal text-slate-900 shadow-2xs outline-none placeholder:text-slate-500"
         />
@@ -196,14 +228,14 @@ export function AppHeader({
         {open && needle ? (
           <div className="absolute top-9 right-0 left-0 z-30 overflow-hidden rounded-md border border-slate-200 bg-white shadow-2xs">
             {matches.length === 0 ? (
-              <p className="px-2.5 py-2 text-[11px] font-normal text-slate-500">No equipment matches that search.</p>
+              <p className="px-2.5 py-2 text-[11px] font-normal text-slate-500">No items match that search.</p>
             ) : (
               <ul>
                 {matches.slice(0, 8).map((item) => (
                   <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => openInRegister(item.assetTag)}
+                      onClick={() => openInRegister(item)}
                       className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-slate-50"
                     >
                       <span className="min-w-0 flex-1 truncate text-[12px] font-normal text-slate-900">{item.name}</span>

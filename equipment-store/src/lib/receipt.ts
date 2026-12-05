@@ -5,8 +5,9 @@ export type EquipmentReceipt = {
   /** The tag on the label, printed above the item so a scan can be matched to paper. */
   assetTag?: string
   serial?: string
-  category: string
-  location: string
+  store: string
+  /** What one count means, e.g. pcs or litres, printed beside the total. */
+  unit?: string
   manufacturer?: string
   model?: string
   condition: string
@@ -77,8 +78,7 @@ export function equipmentReceiptHtml(receipt: EquipmentReceipt) {
   <hr class="rule" />
   <p class="item">${escapeHtml(receipt.name)}</p>
   ${receipt.assetTag ? line("Asset tag", receipt.assetTag) : ""}
-  ${line("Category", receipt.category || "—")}
-  ${line("Location", receipt.location || "—")}
+  ${line("Store", receipt.store || "—")}
   ${receipt.serial ? line("Serial", receipt.serial) : ""}
   ${receipt.manufacturer ? line("Maker", receipt.manufacturer) : ""}
   ${receipt.model ? line("Model", receipt.model) : ""}
@@ -87,7 +87,7 @@ export function equipmentReceiptHtml(receipt: EquipmentReceipt) {
   ${receipt.acquiredOn ? line("Acquired", receipt.acquiredOn) : ""}
   ${receipt.expectedReturn ? line("Due back", receipt.expectedReturn) : ""}
   <hr class="rule" />
-  ${line("Number", String(receipt.total))}
+  ${line("Number", receipt.unit ? `${receipt.total} ${receipt.unit}` : String(receipt.total))}
   ${line("Available", String(receipt.available))}
   ${line("Issued", String(receipt.issued))}
   ${line("Returned", String(receipt.returned))}

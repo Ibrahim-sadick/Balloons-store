@@ -14,8 +14,8 @@ const IDLE = (): VeilPhase => "idle"
  * out changes the route, and anything rendered inside the dashboard layout is
  * torn down the moment /login paints. The hold lives in lib/sign-out-veil, so
  * the veil survives that jump on its own timer. The mark is the whole screen on
- * plain white: it breathes slowly, with no words and no bar underneath it, and
- * the veil fades away instead of disappearing between two frames.
+ * plain white: it stays still, with no words and no bar underneath it, and the
+ * veil fades away instead of disappearing between two frames.
  */
 export function SignOutVeil() {
   const phase = React.useSyncExternalStore(subscribeSignOut, signOutPhase, IDLE)
@@ -42,7 +42,7 @@ export function SignOutVeil() {
         src={logo}
         alt="Shine Balloon Safaris"
         priority
-        className="signout-mark h-auto"
+        className="h-auto"
         style={{ width: 108, height: "auto" }}
       />
     </div>,

@@ -14,7 +14,6 @@ export function storeToday(): string {
 
 export type EquipmentStatus = "available" | "checked_out" | "maintenance"
 export type Condition = "New" | "Excellent" | "Good" | "Fair" | "Poor" | "Damaged"
-export type Role = "ADMIN" | "STOREKEEPER" | "VIEWER"
 export type MaintenanceStatus = "scheduled" | "in_progress" | "completed"
 export type MaintenanceType = "Inspection" | "Calibration" | "Repair" | "Service" | "Gas refill"
 
@@ -22,9 +21,9 @@ export type Equipment = {
   id: string
   assetTag: string
   name: string
-  categoryId: string
   status: EquipmentStatus
-  locationId: string
+  storeId: string
+  categoryId: string | null
   serialNumber: string
   manufacturer: string
   model: string
@@ -33,6 +32,7 @@ export type Equipment = {
   expectedReturn: string | null
   notes: string
   quantity: number
+  unit: string
   maintenanceQty: number
 }
 
@@ -76,20 +76,22 @@ export type StaffUser = {
   id: string
   name: string
   email: string
-  role: Role
+  /** Only the director's account is handed this; every other sign-in runs the store without it. */
+  canDelete: boolean
 }
 
+/** One of the stores every item is filed under; more can be added in Settings. */
+export type Store = {
+  id: string
+  name: string
+  code: string
+  slug: string
+}
+
+/** Optional shelf label managed in Settings; an item may have none. */
 export type Category = {
   id: string
   name: string
-  code: string
-}
-
-export type StoreLocation = {
-  id: string
-  name: string
-  code: string
-  zone: string
 }
 
 export type Result = { ok: true } | { ok: false; message: string; denied?: boolean }

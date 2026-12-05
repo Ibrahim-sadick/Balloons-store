@@ -58,7 +58,9 @@ authRouter.post(
 
     limits.clearRefusals?.()
     const dto = toUserDto(user)
-    const token = signToken(dto)
+    // The session version travels inside the token; requireAuth compares it with
+    // the account row on every request so a raised version ends the session.
+    const token = signToken({ ...dto, tokenVersion: user.tokenVersion })
     res.cookie(SESSION_COOKIE, token, { ...COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 })
     res.json({ ok: true, token, user: dto })
   }),

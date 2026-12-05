@@ -56,10 +56,10 @@ export function parseCsv(text: string) {
 export type EquipmentCsvRow = {
   line: number
   name: string
-  serialNumber: string
   quantity: string
-  categoryName: string
-  locationName: string
+  unit: string
+  serialNumber: string
+  storeName: string
   manufacturer: string
   model: string
   condition: string
@@ -70,21 +70,28 @@ export type EquipmentCsvRow = {
 const headerAliases: Record<string, keyof Omit<EquipmentCsvRow, "line">> = {
   name: "name",
   equipment: "name",
+  item: "name",
   number: "quantity",
   qty: "quantity",
   quantity: "quantity",
   count: "quantity",
+  unit: "unit",
+  units: "unit",
   serial: "serialNumber",
   "serial number": "serialNumber",
-  category: "categoryName",
-  location: "locationName",
-  "home location": "locationName",
+  store: "storeName",
+  "store location": "storeName",
+  location: "storeName",
+  "home location": "storeName",
   manufacturer: "manufacturer",
   maker: "manufacturer",
   model: "model",
   condition: "condition",
   acquired: "acquiredOn",
+  acquiredOn: "acquiredOn",
   "acquired on": "acquiredOn",
+  received: "acquiredOn",
+  "date received": "acquiredOn",
   notes: "notes",
   note: "notes",
 }
@@ -104,17 +111,20 @@ export function equipmentRowsFromCsv(text: string): EquipmentCsvRow[] {
       }
       return cells[fallbackIndex] ?? ""
     }
+    // Column order without a header row follows the downloaded template:
+    // Name, Quantity, Unit, Store, Manufacturer, Model, Condition, Received,
+    // Serial number, Notes.
     return {
       line,
       name: read("name", 0).trim(),
       quantity: read("quantity", 1).trim(),
-      serialNumber: read("serialNumber", 2).trim(),
-      categoryName: read("categoryName", 3).trim(),
-      locationName: read("locationName", 4).trim(),
-      manufacturer: read("manufacturer", 5).trim(),
-      model: read("model", 6).trim(),
-      condition: read("condition", 7).trim(),
-      acquiredOn: read("acquiredOn", 8).trim(),
+      unit: read("unit", 2).trim(),
+      storeName: read("storeName", 3).trim(),
+      manufacturer: read("manufacturer", 4).trim(),
+      model: read("model", 5).trim(),
+      condition: read("condition", 6).trim(),
+      acquiredOn: read("acquiredOn", 7).trim(),
+      serialNumber: read("serialNumber", 8).trim(),
       notes: read("notes", 9).trim(),
     }
   })

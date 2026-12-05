@@ -46,7 +46,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       const next = new URL(anchor.getAttribute("href") ?? "", window.location.href)
       if (next.origin !== window.location.origin) return
       // A new query on the section already open is a filter, not a page change:
-      // holding the filter back seven seconds would be nonsense.
+      // holding the filter back five seconds would be nonsense.
       if (next.pathname === window.location.pathname) return
       event.preventDefault()
       setNavOpen(false)

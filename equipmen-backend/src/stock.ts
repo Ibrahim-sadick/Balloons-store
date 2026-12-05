@@ -72,7 +72,7 @@ export async function stockFor(db: Db, equipmentId: string, total: number): Prom
 
 /**
  * Locks the equipment row for the rest of the transaction. Without this two
- * storekeepers can both see "1 available" and both issue it.
+ * people can both see "1 available" and both issue it.
  */
 export async function lockEquipment(db: Db, equipmentId: string): Promise<{ id: string; quantity: number }> {
   const rows = await db.$queryRaw<{ id: string; quantity: number }[]>`

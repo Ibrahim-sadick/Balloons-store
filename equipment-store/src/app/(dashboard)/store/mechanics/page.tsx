@@ -1,13 +1,13 @@
 import { Suspense } from "react"
 import type { Metadata } from "next"
-import { EquipmentPage } from "@/components/pages/equipment-page"
+import { StorePage } from "@/components/pages/store-page"
 
-export const metadata: Metadata = { title: "Equipment" }
+export const metadata: Metadata = { title: "Mechanics Store" }
 
 export default function Page() {
   return (
     <Suspense fallback={null}>
-      <EquipmentPage />
+      <StorePage slug="mechanics" />
     </Suspense>
   )
 }

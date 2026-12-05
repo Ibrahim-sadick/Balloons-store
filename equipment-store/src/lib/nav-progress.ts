@@ -19,14 +19,14 @@
  * survive whichever of them unmounts first.
  */
 
-/** The sweep: left edge to right edge at a constant speed, seven seconds. */
-export const NAV_PROGRESS_MS = 7_000
+/** The sweep: left edge to right edge at a constant speed, four seconds. */
+export const NAV_PROGRESS_MS = 4_000
 
 /** The standstill at the end, so the line is seen arriving, not cut off. */
-export const NAV_PROGRESS_HOLD_MS = 2_000
+export const NAV_PROGRESS_HOLD_MS = 600
 
 /** The way out: slow enough to be watched going rather than blinked away. */
-export const NAV_PROGRESS_FADE_MS = 1_000
+export const NAV_PROGRESS_FADE_MS = 400
 
 /** First pixel to empty bar again. */
 export const NAV_PROGRESS_TOTAL_MS = NAV_PROGRESS_MS + NAV_PROGRESS_HOLD_MS + NAV_PROGRESS_FADE_MS

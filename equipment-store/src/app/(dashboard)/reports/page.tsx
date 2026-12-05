@@ -1,8 +1,9 @@
+import { redirect } from "next/navigation"
 import type { Metadata } from "next"
-import { ReportsPage } from "@/components/pages/reports-page"
 
 export const metadata: Metadata = { title: "Reports" }
 
+/** The section has no report of its own: it opens on the first one. */
 export default function Page() {
-  return <ReportsPage />
+  redirect("/reports/available")
 }

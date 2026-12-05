@@ -12,9 +12,8 @@ import type {
   MaintenanceStatus,
   MaintenanceType,
   Result,
-  Role,
   StaffUser,
-  StoreLocation,
+  Store,
   Transaction,
 } from "@/lib/types"
 
@@ -26,19 +25,21 @@ type StoreState = {
   maintenance: MaintenanceLog[]
   activity: ActivityEvent[]
   users: StaffUser[]
+  stores: Store[]
   categories: Category[]
-  locations: StoreLocation[]
 }
 
+/**
+ * Only what the operator types on the add form. The store and category arrive
+ * as ids from pickers; the category may be left out.
+ */
 type NewEquipmentInput = {
   name: string
-  categoryId: string
-  locationId: string
-  categoryName?: string
-  locationName?: string
-  locationZone?: string
+  storeId: string
+  categoryId?: string
   serialNumber: string
   quantity: number
+  unit: string
   manufacturer: string
   model: string
   condition: Condition
@@ -48,10 +49,14 @@ type NewEquipmentInput = {
 
 type StoreContextValue = StoreState & {
   session: StaffUser | null
+  /** Whether this sign-in may remove records; the server says no to everyone else. */
+  canDelete: boolean
   ready: boolean
   signIn: (email: string, password: string) => Promise<Result>
   signOut: () => void
   addEquipment: (input: NewEquipmentInput) => Promise<Result>
+  addStore: (input: { name: string; code: string }) => Promise<Result>
+  addCategory: (input: { name: string }) => Promise<Result>
   importEquipment: (rows: EquipmentCsvRow[]) => Promise<{
     ok: true
     added: number
@@ -64,8 +69,8 @@ type StoreContextValue = StoreState & {
       Pick<
         Equipment,
         | "name"
+        | "storeId"
         | "categoryId"
-        | "locationId"
         | "serialNumber"
         | "manufacturer"
         | "model"
@@ -73,6 +78,7 @@ type StoreContextValue = StoreState & {
         | "acquiredOn"
         | "notes"
         | "quantity"
+        | "unit"
       >
     >,
   ) => Promise<Result>
@@ -107,9 +113,11 @@ type StoreContextValue = StoreState & {
    * the list shows (`<checkoutId>` or `<checkoutId>:<returnId>`).
    */
   deleteRecords: (kind: DeleteKind, ids: string[]) => Promise<Result>
-  setUserRole: (id: string, role: Role) => Promise<void>
-  addCategory: (name: string) => Promise<Result>
-  addLocation: (input: { name: string; zone: string }) => Promise<Result>
+  /** Books new stock into a line the store only sends out, such as Foods. */
+  addArrival: (
+    equipmentId: string,
+    input: { quantity: number; arrivedOn: string; notes: string },
+  ) => Promise<Result>
 }
 
 const StoreContext = React.createContext<StoreContextValue | null>(null)
@@ -120,8 +128,8 @@ const EMPTY_STATE: StoreState = {
   maintenance: [],
   activity: [],
   users: [],
+  stores: [],
   categories: [],
-  locations: [],
 }
 
 type SessionPayload = { token: string; user: StaffUser }
@@ -157,8 +165,8 @@ function patchState(current: StoreState, data: Partial<StoreState>): StoreState 
     maintenance: data.maintenance ?? current.maintenance,
     activity: data.activity ?? current.activity,
     users: data.users ?? current.users,
+    stores: data.stores ?? current.stores,
     categories: data.categories ?? current.categories,
-    locations: data.locations ?? current.locations,
   }
 }
 
@@ -251,6 +259,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return {
       ...state,
       session,
+      // Read from the account the server handed back at sign-in, never from a
+      // list kept in the browser: the API re-checks it on every delete anyway.
+      canDelete: session?.canDelete === true,
       ready,
       signIn: async (email, password) => {
         try {
@@ -279,12 +290,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       addEquipment: (input) =>
         asResult(send("/api/equipment", "POST", { ...input, acquiredOn: input.acquiredOn })),
+      addStore: (input) => asResult(send("/api/stores", "POST", input)),
+      addCategory: (input) => asResult(send("/api/categories", "POST", input)),
       importEquipment: async (rows) => {
         if (rows.length === 0) {
           return {
             ok: true,
             added: 0,
-            total: state.equipment.reduce((sum, item) => sum + item.quantity, 0),
+            total: state.equipment.length,
             skipped: [{ line: 0, message: "That CSV has no equipment rows." }],
           }
         }
@@ -297,7 +310,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return {
             ok: true,
             added: 0,
-            total: state.equipment.reduce((sum, item) => sum + item.quantity, 0),
+            total: state.equipment.length,
             skipped: [{ line: 0, message: result.message }],
           }
         }
@@ -362,11 +375,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await load(token, "ledger")
         return firstFailure ? { ok: false, message: firstFailure } : { ok: true }
       },
-      setUserRole: async (id, role) => {
-        await send(`/api/users/${id}`, "PATCH", { role })
-      },
-      addCategory: (name) => asResult(send("/api/categories", "POST", { name })),
-      addLocation: (input) => asResult(send("/api/locations", "POST", input)),
+      addArrival: (equipmentId, input) =>
+        asResult(send(`/api/equipment/${equipmentId}/arrival`, "POST", input, "ledger")),
     }
   }, [state, session, ready, send, clearSession, load, token])
 

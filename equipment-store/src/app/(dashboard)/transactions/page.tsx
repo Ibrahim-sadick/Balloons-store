@@ -1,8 +1,9 @@
+import { redirect } from "next/navigation"
 import type { Metadata } from "next"
-import { TransactionsPage } from "@/components/pages/transactions-page"
 
-export const metadata: Metadata = { title: "Check In & Check Out" }
+export const metadata: Metadata = { title: "Movement" }
 
+/** The page has no all-stores view: it opens on the first store's register. */
 export default function Page() {
-  return <TransactionsPage />
+  redirect("/transactions/balloon")
 }

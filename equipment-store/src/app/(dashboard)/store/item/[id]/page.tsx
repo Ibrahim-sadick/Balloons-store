@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { EquipmentRecordPage } from "@/components/pages/equipment-record"
 
-export const metadata: Metadata = { title: "Equipment record" }
+export const metadata: Metadata = { title: "Item record" }
 
 // Every tag carries one id, so there is nothing to enumerate at build time and
 // the record is read from the store in the browser. A prefetched shell would
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Equipment record" }
 // route renders when the scan actually arrives.
 export const instant = false
 
-export default async function EquipmentRecordRoute({ params }: { params: Promise<{ id: string }> }) {
+export default async function ItemRecordRoute({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   return <EquipmentRecordPage id={id} />
 }

@@ -3,7 +3,7 @@ import { prisma } from "../db"
 import { asyncHandler, today, toDate } from "../http"
 import { badRequest, notFound } from "../errors"
 import { createCheckoutSchema, createReturnSchema, parseBody } from "../validation"
-import { requireAuth, requireWriter } from "../auth"
+import { requireAuth, requireDeleteAccess } from "../auth"
 import { lockEquipment, nextSequence, outstandingOf, recordActivity, stockFor } from "../stock"
 import { toTransactionDtos } from "../dto"
 
@@ -44,7 +44,6 @@ checkoutRouter.get(
 
 checkoutRouter.post(
   "/",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const input = parseBody(createCheckoutSchema, req.body)
     const actor = req.user!
@@ -100,7 +99,6 @@ checkoutRouter.post(
 
 checkoutRouter.post(
   "/:id/returns",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const input = parseBody(createReturnSchema, req.body)
     const actor = req.user!
@@ -196,7 +194,7 @@ checkoutRouter.post(
  */
 checkoutRouter.delete(
   "/:id",
-  requireWriter,
+  requireDeleteAccess,
   asyncHandler(async (req, res) => {
     const actor = req.user!
     const [checkoutId, returnId] = String(req.params.id).split(":")

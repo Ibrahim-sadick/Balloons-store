@@ -3,10 +3,9 @@ import {
   ArrowUpRight,
   CircleCheck,
   Clock3,
-  Shield,
   Wrench,
 } from "lucide-react"
-import type { Condition, EquipmentStatus, MaintenanceStatus, Role } from "@/lib/types"
+import type { Condition, EquipmentStatus, MaintenanceStatus } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 function BadgeFrame({
@@ -131,16 +130,6 @@ export function MaintenanceBadge({ status }: { status: MaintenanceStatus }) {
       className="border-amber-200 bg-amber-50 text-amber-700"
       icon={<Clock3 className={iconClass} strokeWidth={1.75} />}
       label="Scheduled"
-    />
-  )
-}
-
-export function RoleBadge({ role }: { role: Role }) {
-  return (
-    <BadgeFrame
-      className="border-slate-200 bg-slate-50 text-slate-700"
-      icon={<Shield className={iconClass} strokeWidth={1.75} />}
-      label={role === "STOREKEEPER" ? "Storekeeper" : role === "ADMIN" ? "Administrator" : "Viewer"}
     />
   )
 }

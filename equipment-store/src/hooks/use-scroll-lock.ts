@@ -5,10 +5,10 @@ import * as React from "react"
 /**
  * A freeze for the document while a wait is on screen.
  *
- * Counted at module level because two waits can overlap: a picked dashboard day
- * can still be held by the logo when the line for a section change starts, and
- * the page has to stay frozen until the last one is done — then be handed back
- * exactly as it was found, position kept.
+ * Counted at module level because two waits can overlap: the line for a picked
+ * dashboard day can still be running when the line for a section change starts,
+ * and the page has to stay frozen until the last one is done — then be handed
+ * back exactly as it was found, position kept.
  */
 
 const SCROLL_KEYS = new Set([

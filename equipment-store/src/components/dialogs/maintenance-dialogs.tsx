@@ -45,13 +45,18 @@ export function LogMaintenanceDialog({
   open,
   onOpenChange,
   equipmentId,
+  storeId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   equipmentId?: string | null
+  storeId?: string | null
 }) {
   const { equipment, transactions, logMaintenance } = useStore()
-  const [selectedId, setSelectedId] = React.useState(equipmentId || equipment[0]?.id || "")
+  // A page for one store offers only that store's assets, so a repair cannot be
+  // filed against another shelf by mistake.
+  const choices = storeId ? equipment.filter((item) => item.storeId === storeId) : equipment
+  const [selectedId, setSelectedId] = React.useState(equipmentId || choices[0]?.id || "")
   const [type, setType] = React.useState<MaintenanceType>("Inspection")
   const [status, setStatus] = React.useState<MaintenanceStatus>("scheduled")
   const [quantity, setQuantity] = React.useState("1")
@@ -62,8 +67,8 @@ export function LogMaintenanceDialog({
   const [saving, setSaving] = React.useState(false)
 
   // Fresh form each time the dialog opens, or when it is opened for another asset.
-  useResetWhen(`${open}:${equipmentId ?? ""}`, () => {
-    setSelectedId(equipmentId || equipment[0]?.id || "")
+  useResetWhen(`${open}:${equipmentId ?? ""}:${storeId ?? ""}`, () => {
+    setSelectedId(equipmentId || choices[0]?.id || "")
     setType("Inspection")
     setStatus("scheduled")
     setQuantity("1")
@@ -130,13 +135,17 @@ export function LogMaintenanceDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label>Asset</Label>
-              {equipment.length === 0 ? (
-                <p className="text-[12px] text-slate-500">Register an asset before logging work against it.</p>
+              {choices.length === 0 ? (
+                <p className="text-[12px] text-slate-500">
+                  {storeId
+                    ? "No item is filed under this store yet."
+                    : "Register an asset before logging work against it."}
+                </p>
               ) : (
                 <FilterSelect
                   value={selectedId}
                   onChange={setSelectedId}
-                  options={equipment.map((item) => ({
+                  options={choices.map((item) => ({
                     value: item.id,
                     label: `${item.assetTag} · ${item.name}`,
                   }))}
@@ -163,7 +172,7 @@ export function LogMaintenanceDialog({
               </p>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>Category</Label>
+              <Label>Type of work</Label>
               <FilterSelect
                 value={type}
                 onChange={(value) => setType(value as MaintenanceType)}

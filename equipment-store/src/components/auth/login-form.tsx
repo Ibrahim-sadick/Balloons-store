@@ -25,7 +25,7 @@ function wait(ms: number) {
 
 /**
  * Where to hand over to once the store says yes. A scan of an asset tag arrives
- * as /login?next=/equipment/<id>, and dropping a visitor on the dashboard after
+ * as /login?next=/store/item/<id>, and dropping a visitor on the dashboard after
  * they asked for one machine would lose the whole point of the printed square.
  * The address is read at the hand-off rather than through searchParams, so this
  * page still needs nothing from the request and can be served from cache. Only

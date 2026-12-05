@@ -67,7 +67,7 @@ function Heading({ title, count }: { title: string; count?: number }) {
  * movement and repair logged against it.
  */
 export function EquipmentRecordPage({ id }: { id: string }) {
-  const { equipment, categories, locations, transactions, maintenance, ready } = useStore()
+  const { equipment, stores, categories, transactions, maintenance, ready } = useStore()
   const today = useStoreToday()
   const asset = equipment.find((item) => item.id === id)
 
@@ -88,15 +88,15 @@ export function EquipmentRecordPage({ id }: { id: string }) {
             <EmptyState
               icon={QrCode}
               title="This tag is not on the register"
-              description="The item may have been deleted, or the label belongs to another store. Open Equipment to check the list."
+              description="The item may have been deleted, or the label belongs to another store. Open the Store to check the list."
             />
             <div className="mt-3 flex justify-center">
               <Link
-                href="/equipment"
+                href="/store/balloon"
                 className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-normal text-slate-700 hover:bg-slate-50"
               >
                 <ArrowLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                All equipment
+                Open the register
               </Link>
             </div>
           </div>
@@ -105,8 +105,8 @@ export function EquipmentRecordPage({ id }: { id: string }) {
     )
   }
 
+  const store = stores.find((entry) => entry.id === asset.storeId)
   const category = categories.find((entry) => entry.id === asset.categoryId)
-  const location = locations.find((entry) => entry.id === asset.locationId)
   const counts = countsFor(asset, transactions, maintenance)
   const state = stateLabels[statusFor(counts)]
   const overdue = counts.issued > 0 && isPastDue(asset.expectedReturn, today)
@@ -124,8 +124,8 @@ export function EquipmentRecordPage({ id }: { id: string }) {
         name: asset.name,
         assetTag: asset.assetTag,
         serial: asset.serialNumber,
-        category: category?.name ?? "",
-        location: location?.name ?? "",
+        store: store?.name ?? "",
+        unit: asset.unit,
         manufacturer: asset.manufacturer,
         model: asset.model,
         condition: asset.condition,
@@ -146,11 +146,11 @@ export function EquipmentRecordPage({ id }: { id: string }) {
     <div className="mx-auto w-full max-w-[420px]">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Link
-          href="/equipment"
+          href={`/store/${store?.slug ?? "balloon"}`}
           className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-normal text-slate-700 hover:bg-slate-50"
         >
           <ArrowLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-          All equipment
+          {store?.name ?? "Back"}
         </Link>
         <SlateButton type="button" onClick={printReceipt}>
           <Printer className="mr-1 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -176,8 +176,9 @@ export function EquipmentRecordPage({ id }: { id: string }) {
 
         <div>
           <Row label="Serial" value={asset.serialNumber || "—"} />
+          <Row label="Store" value={store?.name ?? "—"} />
           <Row label="Category" value={category?.name ?? "—"} />
-          <Row label="Stored at" value={location?.name ?? "—"} />
+          <Row label="Unit" value={asset.unit} />
           <Row label="Manufacturer" value={asset.manufacturer || "—"} />
           <Row label="Model" value={asset.model || "—"} />
           <Row label="Condition" value={asset.condition} />
@@ -189,7 +190,7 @@ export function EquipmentRecordPage({ id }: { id: string }) {
         <Rule />
 
         <div>
-          <Row label="On the register" value={counts.total} />
+          <Row label="On the register" value={`${counts.total} ${asset.unit}`} />
           <Row label="Available" value={counts.available} tone={counts.available > 0 ? "emerald" : undefined} />
           <Row label="Still out" value={counts.issued} tone={counts.issued > 0 ? "rose" : undefined} />
           <Row label="Back in" value={counts.returned} />

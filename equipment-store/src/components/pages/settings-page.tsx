@@ -1,21 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { FolderTree, MapPin, Plus, Users } from "lucide-react"
-import {
-  EmeraldButton,
-  PillButton,
-  fieldInputClass,
-  FilterSelect,
-  FormError,
-  PageIntro,
-  Panel,
-  SearchField,
-} from "@/components/controls"
+import { FolderPlus, Plus, Warehouse } from "lucide-react"
+import { EmeraldButton, fieldInputClass, FormError, PageIntro, Panel } from "@/components/controls"
 import { EmptyState } from "@/components/empty-state"
-import { RoleBadge } from "@/components/status-badge"
 import { Input } from "@/components/ui/input"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Label } from "@/components/ui/label"
 import {
   Table,
   TableBody,
@@ -24,257 +14,215 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { sentenceCase } from "@/lib/format"
 import { useStore } from "@/lib/store"
-import type { Role } from "@/lib/types"
 
-// One role exists by design. This store is run by a single administrator and the
-// API issues exactly one account, so offering Storekeeper or Viewer here would
-// advertise a choice that does not exist.
-const roles: { value: Role; label: string }[] = [
-  { value: "ADMIN", label: "Administrator" },
-]
+const headClass = "h-9 bg-slate-50 px-3 text-[10px] font-normal uppercase tracking-wider text-slate-400"
 
+/**
+ * Settings owns the two labels the rest of the app files stock by. A store is a
+ * shelf that holds items and gets its own page; a category is an optional label
+ * on a single item. Both are added here and appear everywhere on the next
+ * snapshot, so the list stays one source of truth instead of a typed store name.
+ */
 export function SettingsPage() {
-  const {
-    users,
-    categories,
-    locations,
-    equipment,
-    session,
-    setUserRole,
-    addCategory,
-    addLocation,
-  } = useStore()
-  const [tab, setTab] = React.useState("users")
-  const [query, setQuery] = React.useState("")
-  const [categoryName, setCategoryName] = React.useState("")
-  const [locationName, setLocationName] = React.useState("")
-  const [zone, setZone] = React.useState("")
-  const [error, setError] = React.useState("")
-  const isAdmin = session?.role === "ADMIN"
-  const canWrite = session?.role !== "VIEWER"
+  const { stores, categories, equipment, addStore, addCategory } = useStore()
 
-  const visibleUsers = users.filter((user) => {
-    const haystack = `${user.name} ${user.email} ${user.role}`.toLowerCase()
-    return haystack.includes(query.trim().toLowerCase())
-  })
+  const [storeName, setStoreName] = React.useState("")
+  const [storeCode, setStoreCode] = React.useState("")
+  const [categoryName, setCategoryName] = React.useState("")
+  const [storeError, setStoreError] = React.useState("")
+  const [categoryError, setCategoryError] = React.useState("")
+  const [storeNote, setStoreNote] = React.useState("")
+  const [categoryNote, setCategoryNote] = React.useState("")
+  const [savingStore, setSavingStore] = React.useState(false)
+  const [savingCategory, setSavingCategory] = React.useState(false)
+
+  const saveStore = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setStoreError("")
+    setStoreNote("")
+    if (!storeName.trim()) {
+      setStoreError("Enter the store name.")
+      return
+    }
+    if (!storeCode.trim()) {
+      setStoreError("Enter a short code for the store.")
+      return
+    }
+    setSavingStore(true)
+    const result = await addStore({ name: storeName, code: storeCode })
+    setSavingStore(false)
+    if (!result.ok) {
+      setStoreError(result.message)
+      return
+    }
+    setStoreNote(`${sentenceCase(storeName)} added. It now has its own store and movement pages.`)
+    setStoreName("")
+    setStoreCode("")
+  }
+
+  const saveCategory = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setCategoryError("")
+    setCategoryNote("")
+    if (!categoryName.trim()) {
+      setCategoryError("Enter the category name.")
+      return
+    }
+    setSavingCategory(true)
+    const result = await addCategory({ name: categoryName })
+    setSavingCategory(false)
+    if (!result.ok) {
+      setCategoryError(result.message)
+      return
+    }
+    setCategoryNote(`${sentenceCase(categoryName)} added. Pick it when adding or editing an item.`)
+    setCategoryName("")
+  }
 
   return (
     <div>
       <PageIntro
         title="Settings"
-        description="Who can touch the register, and how the cage is divided."
+        description="The store locations stock is filed under, and the categories an item can carry."
       />
-      <Tabs value={tab} onValueChange={setTab}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <TabsList className="min-h-10 gap-0.5 rounded-lg p-1">
-            <TabsTrigger value="users" className="px-4 text-[13px]">Users & roles</TabsTrigger>
-            <TabsTrigger value="categories" className="px-4 text-[13px]">Categories</TabsTrigger>
-            <TabsTrigger value="locations" className="px-4 text-[13px]">Store locations</TabsTrigger>
-          </TabsList>
-        </div>
 
-        <TabsContent value="users">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <SearchField value={query} onChange={setQuery} placeholder="Name, email, or role" />
+      <div className="mb-3 grid gap-3 lg:grid-cols-2">
+        <Panel title="Add a store location">
+          <form className="flex flex-col gap-3 p-3" onSubmit={saveStore}>
             <p className="text-[11px] text-slate-500">
-              {isAdmin ? "You can change roles." : "This account is the storekeeper."}
+              A store keeps its own items, quantities and movement. Adding one gives it a page in Store
+              and Movement straight away.
             </p>
-          </div>
-          <Panel title="Store accounts" count={visibleUsers.length}>
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  {["Name", "Email", "Role"].map((label) => (
-                    <TableHead key={label} className="h-9 bg-slate-50 px-3 text-[10px] font-normal uppercase tracking-wider text-slate-400">{label}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleUsers.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={3}>
-                      <EmptyState
-                        icon={Users}
-                        title="No store accounts yet"
-                        description="Sign-in accounts are issued with the app. They show up here once they exist."
-                      />
-                    </TableCell>
-                  </TableRow>
-                ) : visibleUsers.map((user) => (
-                  <TableRow key={user.id} className="border-slate-200 hover:bg-slate-50">
-                    <TableCell className="px-3 py-2.5 text-[12px] font-normal text-slate-900">{user.name}</TableCell>
-                    <TableCell className="px-3 py-2.5 font-mono text-[11px] text-slate-600">{user.email}</TableCell>
-                    <TableCell className="px-3 py-2.5">
-                      {isAdmin ? (
-                        <FilterSelect
-                          value={user.role}
-                          onChange={(role) => void setUserRole(user.id, role as Role)}
-                          options={roles}
-                        />
-                      ) : (
-                        <RoleBadge role={user.role} />
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Panel>
-        </TabsContent>
-
-        <TabsContent value="categories">
-          <form
-            className="mb-3 flex flex-wrap items-center justify-between gap-2"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              const result = await addCategory(categoryName)
-              if (!result.ok) {
-                setError(result.message)
-                return
-              }
-              setCategoryName("")
-              setError("")
-            }}
-          >
-            <Input
-              id="new-category"
-              value={categoryName}
-              onChange={(event) => setCategoryName(event.target.value)}
-              placeholder="New category"
-              className={`${fieldInputClass} max-w-xs`}
-            />
-            <EmeraldButton type="submit" disabled={!canWrite}>
-              <Plus className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              Add category
-            </EmeraldButton>
-            <FormError message={tab === "categories" ? error : ""} />
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px]">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-store-name">Store name</Label>
+                <Input
+                  id="new-store-name"
+                  value={storeName}
+                  onChange={(event) => setStoreName(sentenceCase(event.target.value))}
+                  placeholder="Shoe Store"
+                  maxLength={60}
+                  className={fieldInputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-store-code">Code</Label>
+                <Input
+                  id="new-store-code"
+                  value={storeCode}
+                  onChange={(event) => setStoreCode(event.target.value.toUpperCase())}
+                  placeholder="SHO"
+                  maxLength={12}
+                  className={`${fieldInputClass} font-mono uppercase tabular-nums`}
+                />
+              </div>
+            </div>
+            <FormError message={storeError} />
+            {storeNote ? <p className="text-[11px] text-emerald-700">{storeNote}</p> : null}
+            <div>
+              <EmeraldButton type="submit" disabled={savingStore}>
+                <Warehouse className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                {savingStore ? "Adding…" : "Add store"}
+              </EmeraldButton>
+            </div>
           </form>
-          <Panel title="Categories" count={categories.length}>
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  {["Code", "Category", "Assets"].map((label) => (
-                    <TableHead key={label} className="h-9 bg-slate-50 px-3 text-[10px] font-normal uppercase tracking-wider text-slate-400">{label}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {categories.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={3}>
-                      <EmptyState
-                        icon={FolderTree}
-                        title="No categories yet"
-                        description="Group tools before the first asset is filed. Power tools, safety, survey, and so on."
-                        action={
-                          <PillButton
-                            type="button"
-                            disabled={!canWrite}
-                            onClick={() => document.getElementById("new-category")?.focus()}
-                          >
-                            Add category
-                          </PillButton>
-                        }
-                      />
-                    </TableCell>
-                  </TableRow>
-                ) : categories.map((category) => {
-                  const count = equipment.filter((item) => item.categoryId === category.id).length
-                  return (
-                    <TableRow key={category.id} className="border-slate-200 hover:bg-slate-50">
-                      <TableCell className="px-3 py-2.5 font-mono text-[11px] tabular-nums">{category.code}</TableCell>
-                      <TableCell className="px-3 py-2.5 text-[12px] font-normal">{category.name}</TableCell>
-                      <TableCell className="px-3 py-2.5 font-mono text-[11px] tabular-nums">{count}</TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </Panel>
-        </TabsContent>
+        </Panel>
 
-        <TabsContent value="locations">
-          <form
-            className="mb-3 flex flex-wrap items-center justify-between gap-2"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              const result = await addLocation({ name: locationName, zone })
-              if (!result.ok) {
-                setError(result.message)
-                return
-              }
-              setLocationName("")
-              setZone("")
-              setError("")
-            }}
-          >
-            <div className="flex flex-wrap items-center gap-2">
+        <Panel title="Add a category">
+          <form className="flex flex-col gap-3 p-3" onSubmit={saveCategory}>
+            <p className="text-[11px] text-slate-500">
+              Categories group items by what they are, not where they live. Every item may carry one, and
+              an item with none is still counted with its store.
+            </p>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="new-category-name">Category name</Label>
               <Input
-                id="new-location"
-                value={locationName}
-                onChange={(event) => setLocationName(event.target.value)}
-                placeholder="Location name"
-                className={`${fieldInputClass} w-56`}
-              />
-              <Input
-                value={zone}
-                onChange={(event) => setZone(event.target.value)}
-                placeholder="Zone"
-                className={`${fieldInputClass} w-40`}
+                id="new-category-name"
+                value={categoryName}
+                onChange={(event) => setCategoryName(sentenceCase(event.target.value))}
+                placeholder="Safety gear"
+                maxLength={60}
+                className={fieldInputClass}
               />
             </div>
-            <EmeraldButton type="submit" disabled={!canWrite}>
-              <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-              Add location
-            </EmeraldButton>
-            <FormError message={tab === "locations" ? error : ""} />
+            <FormError message={categoryError} />
+            {categoryNote ? <p className="text-[11px] text-emerald-700">{categoryNote}</p> : null}
+            <div>
+              <EmeraldButton type="submit" disabled={savingCategory}>
+                <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                {savingCategory ? "Adding…" : "Add category"}
+              </EmeraldButton>
+            </div>
           </form>
-          <Panel title="Store locations" count={locations.length}>
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  {["Code", "Location", "Zone", "Assets"].map((label) => (
-                    <TableHead key={label} className="h-9 bg-slate-50 px-3 text-[10px] font-normal uppercase tracking-wider text-slate-400">{label}</TableHead>
-                  ))}
+        </Panel>
+      </div>
+
+      <Panel title="Categories" count={categories.length} action={<FolderPlus className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />}>
+        {categories.length === 0 ? (
+          <div className="p-3">
+            <EmptyState
+              icon={FolderPlus}
+              title="No categories yet"
+              description="Add one above, then choose it on an item so the store and reports can group by it."
+            />
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2 p-3">
+            {categories.map((category) => {
+              const count = equipment.filter((item) => item.categoryId === category.id).length
+              return (
+                <span
+                  key={category.id}
+                  className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700"
+                >
+                  {category.name}
+                  <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                    {count} {count === 1 ? "item" : "items"}
+                  </span>
+                </span>
+              )
+            })}
+          </div>
+        )}
+      </Panel>
+
+      <div className="mt-3">
+        <Panel title="Store locations" count={stores.length}>
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                {["Code", "Store", "Items"].map((label) => (
+                  <TableHead key={label} className={headClass}>{label}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stores.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={3}>
+                    <EmptyState
+                      icon={Warehouse}
+                      title="No stores yet"
+                      description="The seeded stores appear here once the store server has answered."
+                    />
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {locations.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={4}>
-                      <EmptyState
-                        icon={MapPin}
-                        title="No store locations yet"
-                        description="Name the cages and rooms where equipment lives before you file the first asset."
-                        action={
-                          <PillButton
-                            type="button"
-                            disabled={!canWrite}
-                            onClick={() => document.getElementById("new-location")?.focus()}
-                          >
-                            Add location
-                          </PillButton>
-                        }
-                      />
-                    </TableCell>
+              ) : stores.map((store) => {
+                const count = equipment.filter((item) => item.storeId === store.id).length
+                return (
+                  <TableRow key={store.id} className="border-slate-200 hover:bg-slate-50">
+                    <TableCell className="px-3 py-2.5 font-mono text-[11px] tabular-nums">{store.code}</TableCell>
+                    <TableCell className="px-3 py-2.5 text-[12px] font-normal">{store.name}</TableCell>
+                    <TableCell className="px-3 py-2.5 font-mono text-[11px] tabular-nums">{count}</TableCell>
                   </TableRow>
-                ) : locations.map((location) => {
-                  const count = equipment.filter((item) => item.locationId === location.id).length
-                  return (
-                    <TableRow key={location.id} className="border-slate-200 hover:bg-slate-50">
-                      <TableCell className="px-3 py-2.5 font-mono text-[11px] tabular-nums">{location.code}</TableCell>
-                      <TableCell className="px-3 py-2.5 text-[12px] font-normal">{location.name}</TableCell>
-                      <TableCell className="px-3 py-2.5 text-[12px]">{location.zone}</TableCell>
-                      <TableCell className="px-3 py-2.5 font-mono text-[11px] tabular-nums">{count}</TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </Panel>
-        </TabsContent>
-      </Tabs>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </Panel>
+      </div>
     </div>
   )
 }

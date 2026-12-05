@@ -49,6 +49,10 @@
 }
 
 :root {
+  /* The app is light-only: without this, native date and select pickers render
+     their glyphs light on white when the operating system is in dark mode. */
+  color-scheme: light;
+  accent-color: #059669;
   --background: #f8fafc;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -146,12 +150,13 @@
 }
 
 /*
- * The in-flight spinner is the one animation deliberately kept alive when a
- * device asks for reduced motion. The clamp above would otherwise freeze it at
- * 0.01ms, and a progress mark that never moves reads as "the page has stopped"
- * — worse than the motion it avoids. One turn takes 2.4s: a slow drift, calmer
- * than Tailwind's 1s default, which strobes when the icon is only 16px. The
- * class also outranks the `*` clamp by specificity, so no inline style is needed.
+ * The in-flight spinner is one of the few animations kept alive when a device
+ * asks for reduced motion: the clamp above would freeze it at 0.01ms, and a
+ * progress mark that never moves reads as "the page has stopped" — worse than
+ * the motion it avoids. The rule has to be repeated inside the reduced-motion
+ * media block with !important, because a single class cannot outrank the `*`
+ * clamp. One turn takes 2.4s: a slow drift, calmer than Tailwind's 1s default,
+ * which strobes when the icon is only 16px.
  */
 @keyframes balons-spin {
   to {
@@ -173,9 +178,9 @@
  * The sign-out veil: it cross-fades in, holds while the session is dropped, and
  * fades out again before it unmounts - without that last phase the white screen
  * disappeared between two frames and the login card arrived in one jump. The
- * mark inside it is the only loading indicator, and it is the one animation
- * exempted below from the reduced-motion clamp: a still mark would say that
- * nothing is happening while the screen is held.
+ * logo inside it does not move; the hold itself is the whole indicator, so
+ * these two short fades are the only motion, and the global clamp collapses
+ * them to an instant cut for devices that ask for less.
  */
 @keyframes balons-veil-in {
   from {
@@ -195,17 +200,6 @@
   }
 }
 
-/* The only moving thing on the sign-out veil: the mark on its own. */
-@keyframes balons-mark-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.28;
-  }
-}
-
 .signout-veil {
   animation: balons-veil-in 360ms ease-out both;
 }
@@ -214,13 +208,55 @@
   animation: balons-veil-out 260ms ease-in both;
 }
 
-.signout-mark {
-  animation: balons-mark-blink 2.4s ease-in-out infinite;
+/*
+ * Dropdown panels (the status/store filters and the sidebar phone menu) fall a
+ * few pixels out of their trigger and settle, so a list never appears as one
+ * hard cut. The same-media rule at the end keeps the short fall even where the
+ * device asks for reduced motion, matching the spinner and the dashboard: the
+ * store asked for these menus to be seen moving, and the clamp would flatten
+ * them to a single frame.
+ */
+@keyframes balons-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
-/* The dashboard's "showing an earlier day" wait: the mark and nothing else. */
-.logo-hold-mark {
-  animation: balons-mark-blink 2.4s ease-in-out infinite;
+.menu-slide[data-open] {
+  transform-origin: var(--transform-origin, top center);
+  animation: balons-menu-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/*
+ * The open group inside the sidebar: its children slide down under the parent
+ * row instead of blinking into place. Sidebar height is untouched, so a short
+ * window still fits the whole menu without a scrollbar.
+ */
+@keyframes balons-nav-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.nav-reveal {
+  animation: balons-nav-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-slide[data-open] {
+    animation-duration: 160ms !important;
+    animation-delay: 0ms !important;
+  }
+  .nav-reveal {
+    animation-duration: 150ms !important;
+    animation-delay: 0ms !important;
+  }
 }
 
 /* The question behind the header's logout icon: it slides down out of the
@@ -236,18 +272,6 @@
 .logout-sheet {
   transform-origin: top right;
   animation: balons-logout-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /* The two fades are left to the global clamp further up: it collapses them
-     to an instant cut, which is exactly what this preference asks for. Only the
-     mark keeps moving, because it is the signal that the hold is running. */
-  .signout-mark {
-    animation: balons-mark-blink 2.4s ease-in-out infinite !important;
-  }
-  .logo-hold-mark {
-    animation: balons-mark-blink 2.4s ease-in-out infinite !important;
-  }
 }
 
 /*

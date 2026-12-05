@@ -18,7 +18,6 @@ import {
 } from "lucide-react"
 import { DateField, FilterSelect, Panel, SearchField } from "@/components/controls"
 import { EmptyState } from "@/components/empty-state"
-import { LogoHold } from "@/components/layout/logo-hold"
 import {
   Table,
   TableBody,
@@ -28,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { formatWhen, isPastDue } from "@/lib/format"
+import { startNavProgress } from "@/lib/nav-progress"
 import { statusFor, sumCounts } from "@/lib/stock"
 import { useStore } from "@/lib/store"
 import { storeToday, type Equipment, type MaintenanceLog, type Transaction } from "@/lib/types"
@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils"
 import { useResetWhen } from "@/hooks/use-reset-when"
 import { useStoreToday } from "@/hooks/use-store-today"
 
-type UsageSlice = { id: string; name: string; used: number; percent: number; color: string }
+type UsageSlice = { id: string; name: string; used: number; percent: number; color: string; href: string }
 
 function usageColor(index: number) {
   const hue = Math.round((index * 137.508) % 360)
@@ -148,7 +148,7 @@ function UsageDonut({ slices }: { slices: UsageSlice[] }) {
                 {slice.name}
               </span>
               <Link
-                href={`/transactions?asset=${slice.id}`}
+                href={slice.href}
                 className="font-mono text-[11px] font-normal tabular-nums hover:underline"
                 style={{ color: slice.color }}
               >
@@ -190,13 +190,6 @@ function labelDate(iso: string) {
     timeZone: "UTC",
   })
 }
-
-/**
- * How long the mark holds the screen after a day is chosen. The figures are
- * recomputed instantly, so this is a deliberate beat — long enough to read as
- * "loading an earlier day" and short enough not to feel like a stall.
- */
-const AS_OF_HOLD_MS = 5500
 
 // The dashboard opens on the half-dozen newest movements. Anything older is one
 // press away rather than six rows of scrolling the panel cannot show at once.
@@ -365,40 +358,31 @@ function TrendCalendar({
 }
 
 export function DashboardPage() {
-  const { equipment, categories, locations, transactions, activity, maintenance } = useStore()
+  const { equipment, stores, transactions, activity, maintenance } = useStore()
   const [query, setQuery] = React.useState("")
   const [status, setStatus] = React.useState("all")
   const [asOf, setAsOf] = React.useState(storeToday())
-  // A picked day is answered with the logo alone; `nonce` lets a second pick
-  // restart the same hold instead of landing on an older timer.
-  const [hold, setHold] = React.useState<{ nonce: number; date: string } | null>(null)
   // The list stops at six rows until it is expanded. A new day starts closed,
   // so the panel always opens on the same short view it opened on yesterday.
   const [allActivity, setAllActivity] = React.useState(false)
-  React.useEffect(() => {
-    if (!hold) return
-    const timer = setTimeout(() => setHold(null), AS_OF_HOLD_MS)
-    return () => clearTimeout(timer)
-  }, [hold])
   const cutoff = asOf || storeToday()
   useResetWhen(cutoff, () => setAllActivity(false))
 
-  // Choosing a day replays the register as it stood then. The mark stands in
-  // for that work so the change never reads as a silent flicker. Days after
-  // today are refused here as well as in the calendar, so a typed date cannot
-  // slip past the closed cells.
+  // Choosing a day replays the register as it stood then. The top loading line
+  // is the only sign of the change: it sweeps, the page is frozen while it runs,
+  // and no logo covers the figures. Days after today are refused here as well as
+  // in the calendar, so a typed date cannot slip past the closed cells.
   const pickDate = (iso: string) => {
     if (iso === asOf) return
     if (iso && iso > storeToday()) return
     setAsOf(iso)
-    setHold({ nonce: (hold?.nonce ?? 0) + 1, date: iso || storeToday() })
+    startNavProgress()
   }
   const needle = query.trim().toLowerCase()
 
   const textOf = (asset: Equipment) => {
-    const category = categories.find((entry) => entry.id === asset.categoryId)
-    const location = locations.find((entry) => entry.id === asset.locationId)
-    return [asset.name, asset.assetTag, asset.serialNumber, asset.manufacturer, asset.model, category?.name ?? "", location?.name ?? ""]
+    const store = stores.find((entry) => entry.id === asset.storeId)
+    return [asset.name, asset.assetTag, asset.serialNumber, asset.manufacturer, asset.model, store?.name ?? ""]
       .join(" ")
       .toLowerCase()
   }
@@ -422,28 +406,40 @@ export function DashboardPage() {
   const recent = activity.filter((item) => item.at.slice(0, 10) <= cutoff && (!item.equipmentId || visibleIds.has(item.equipmentId)))
   // Six rows, or the whole log once the expand control is pressed.
   const shownActivity = allActivity ? recent : recent.slice(0, RECENT_VISIBLE)
+  // The calendar's dots follow the selected day as well: a day is marked only
+  // when a record on or before the cutoff touches an item the current search
+  // still shows. Selecting an earlier day therefore drops the dots for
+  // everything that had not happened yet, exactly as the cards and panels do.
   const marked = new Set<string>()
   for (const item of transactions) {
     const asset = equipment.find((entry) => entry.id === item.equipmentId)
-    if (!asset || !matchesSearch(asset)) continue
-    marked.add(item.issuedOn)
-    if (item.returnedOn) marked.add(item.returnedOn)
+    if (!asset || asset.acquiredOn > cutoff || !matchesSearch(asset)) continue
+    if (item.issuedOn <= cutoff) marked.add(item.issuedOn)
+    if (item.returnedOn && item.returnedOn <= cutoff) marked.add(item.returnedOn)
   }
   for (const item of activity) {
-    if (item.equipmentId && !equipment.some((asset) => asset.id === item.equipmentId && matchesSearch(asset))) continue
-    marked.add(item.at.slice(0, 10))
+    const day = item.at.slice(0, 10)
+    if (day > cutoff) continue
+    if (item.equipmentId) {
+      const asset = equipment.find((entry) => entry.id === item.equipmentId)
+      if (!asset || asset.acquiredOn > cutoff || !matchesSearch(asset)) continue
+    }
+    marked.add(day)
   }
   for (const log of maintenance) {
     const asset = equipment.find((entry) => entry.id === log.equipmentId)
-    if (!asset || !matchesSearch(asset)) continue
-    marked.add(log.openedOn)
-    if (log.completedOn) marked.add(log.completedOn)
+    if (!asset || asset.acquiredOn > cutoff || !matchesSearch(asset)) continue
+    if (log.openedOn <= cutoff) marked.add(log.openedOn)
+    if (log.completedOn && log.completedOn <= cutoff) marked.add(log.completedOn)
   }
   const ranked = snapshots
     .map(({ asset, counts }) => ({
       id: asset.id,
       name: asset.name.trim() || "Unnamed",
       used: counts.issued + counts.returned,
+      // Each share opens that item's own store register, the shelf it is filed
+      // under, with the item already in hand.
+      href: `/transactions/${stores.find((store) => store.id === asset.storeId)?.slug ?? "balloon"}?asset=${asset.id}`,
     }))
     .sort((left, right) => right.used - left.used || left.name.localeCompare(right.name))
   const percents = sharesOf(ranked.map((row) => row.used))
@@ -702,8 +698,6 @@ export function DashboardPage() {
           ) : null}
         </Panel>
       </div>
-
-      {hold ? <LogoHold label={`Loading the register as it stood on ${labelDate(hold.date)}`} /> : null}
     </div>
   )
 }

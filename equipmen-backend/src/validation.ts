@@ -27,7 +27,7 @@ const quantity = z
   .min(1, "Enter at least one.")
 
 const condition = z.enum(["New", "Excellent", "Good", "Fair", "Poor", "Damaged"])
-const role = z.enum(["ADMIN", "STOREKEEPER", "VIEWER"])
+const unit = z.string().trim().min(1, "Enter the unit this item is counted in.").max(24)
 
 export const loginSchema = z.object({
   email: z.string().trim().min(1, "Enter your email.").email("Enter a valid email."),
@@ -36,11 +36,8 @@ export const loginSchema = z.object({
 
 export const createEquipmentSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(80, "Keep the name under 80 characters."),
-  categoryId: z.string().trim().optional(),
-  categoryName: z.string().trim().max(60).optional(),
-  locationId: z.string().trim().optional(),
-  locationName: z.string().trim().max(60).optional(),
-  locationZone: z.string().trim().max(60).optional(),
+  storeId: z.string().trim().min(1, "Choose the store this item belongs to."),
+  categoryId: z.string().trim().optional().nullable(),
   serialNumber: z.string().trim().max(60).optional(),
   manufacturer: z.string().trim().max(80).optional(),
   model: z.string().trim().max(80).optional(),
@@ -48,13 +45,14 @@ export const createEquipmentSchema = z.object({
   acquiredOn: pastOrToday("The acquired date cannot be later than today."),
   notes: z.string().trim().max(500).optional(),
   quantity,
+  unit: unit.default("pcs"),
 })
 
 export const updateEquipmentSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required.").max(80).optional(),
-    categoryId: z.string().trim().optional(),
-    locationId: z.string().trim().optional(),
+    storeId: z.string().trim().optional(),
+    categoryId: z.string().trim().optional().nullable(),
     serialNumber: z.string().trim().max(60).optional(),
     manufacturer: z.string().trim().max(80).optional(),
     model: z.string().trim().max(80).optional(),
@@ -62,6 +60,7 @@ export const updateEquipmentSchema = z
     acquiredOn: pastOrToday("The acquired date cannot be later than today.").optional(),
     notes: z.string().trim().max(500).optional(),
     quantity: quantity.optional(),
+    unit: unit.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to update.")
 
@@ -69,9 +68,9 @@ const importRowSchema = z.object({
   line: z.number().int().min(1),
   name: z.string().trim(),
   quantity: z.string().trim(),
+  unit: z.string().trim(),
   serialNumber: z.string().trim(),
-  categoryName: z.string().trim(),
-  locationName: z.string().trim(),
+  storeName: z.string().trim(),
   manufacturer: z.string().trim(),
   model: z.string().trim(),
   condition: z.string().trim(),
@@ -118,28 +117,23 @@ export const completeMaintenanceSchema = z.object({
   notes: z.string().trim().max(300).optional(),
 })
 
-export const categorySchema = z.object({
-  name: z.string().trim().min(1, "Enter a category name.").max(60),
-  code: z
-    .string()
-    .trim()
-    .max(6)
-    .regex(/^[A-Za-z]*$/, "Use letters only for the code.")
-    .optional(),
+/** New stock arriving into a store the storekeeper only ever sends out. */
+export const arrivalSchema = z.object({
+  quantity,
+  arrivedOn: pastOrToday("The arrival date cannot be later than today."),
+  notes: z.string().trim().max(300).optional(),
 })
 
-export const locationSchema = z.object({
-  name: z.string().trim().min(1, "Enter a location name.").max(60),
-  zone: z.string().trim().max(60).optional(),
-  code: z
-    .string()
-    .trim()
-    .max(6)
-    .regex(/^[A-Za-z]*$/, "Use letters only for the code.")
-    .optional(),
+/** A store location the storekeeper adds in Settings. */
+export const createStoreSchema = z.object({
+  name: z.string().trim().min(1, "Enter the store name.").max(60, "Keep the store name under 60 characters."),
+  code: z.string().trim().min(1, "Enter a short code for the store.").max(12, "Keep the code under 12 characters."),
 })
 
-export const roleSchema = z.object({ role })
+/** A shelf label the storekeeper adds in Settings. */
+export const createCategorySchema = z.object({
+  name: z.string().trim().min(1, "Enter the category name.").max(60, "Keep the category name under 60 characters."),
+})
 
 /** Turns a zod failure into the single message the UI shows above the form. */
 export function parseBody<S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> {
@@ -155,4 +149,5 @@ export type UpdateEquipmentInput = z.infer<typeof updateEquipmentSchema>
 export type CreateCheckoutInput = z.infer<typeof createCheckoutSchema>
 export type CreateReturnInput = z.infer<typeof createReturnSchema>
 export type CreateMaintenanceInput = z.infer<typeof createMaintenanceSchema>
+export type ArrivalInput = z.infer<typeof arrivalSchema>
 export type ImportRow = z.infer<typeof importRowSchema>

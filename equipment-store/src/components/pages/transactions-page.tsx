@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useSearchParams } from "next/navigation"
-import { ArrowLeftRight, Eye, Plus, X } from "lucide-react"
+import { ArrowLeftRight, Eye, PackagePlus, Plus, X } from "lucide-react"
 import {
   DateField,
   EmeraldButton,
@@ -10,9 +10,11 @@ import {
   PageIntro,
   SearchField,
 } from "@/components/controls"
-import { EmptyState } from "@/components/empty-state"
 import { DeleteSelectedButton, RowCheckbox, useSelection } from "@/components/delete-selection"
-import { IssueEquipmentDialog } from "@/components/dialogs/equipment-dialogs"
+import {
+  ArrivalDialog,
+  IssueEquipmentDialog,
+} from "@/components/dialogs/equipment-dialogs"
 import { ReturnItemDialog } from "@/components/dialogs/return-dialog"
 import { ConditionBadge, DirectionBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
@@ -25,16 +27,17 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useStore } from "@/lib/store"
+import { usesArrivals } from "@/lib/stores"
 import { useSyncedState } from "@/hooks/use-synced-state"
-import type { Condition, Equipment, Transaction } from "@/lib/types"
+import type { Condition, Equipment, Store, Transaction } from "@/lib/types"
 
-const headClass = "h-8 bg-slate-50 px-3 text-[10px] font-normal uppercase tracking-wider text-slate-400"
-const cellClass = "px-3 py-2 text-[11px] font-normal text-slate-700"
-const monoClass = "px-3 py-2 font-mono text-[11px] font-normal tabular-nums text-slate-700"
+const headClass = "h-9 bg-slate-50 px-3 text-[10px] font-normal uppercase tracking-wider text-slate-400"
+const cellClass = "px-3 py-2.5 text-[11px] font-normal text-slate-700"
+const monoClass = "px-3 py-2.5 font-mono text-[11px] font-normal tabular-nums text-slate-700"
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 border-b border-slate-200 py-1.5 pr-4">
+    <div className="min-w-0 border-b border-slate-200 py-2 pr-4">
       <dt className="text-[10px] font-normal uppercase tracking-wider text-slate-400">{label}</dt>
       <dd className="mt-0.5 flex min-h-[18px] flex-wrap items-center gap-1 break-words text-[11px] font-normal text-slate-700">{children}</dd>
     </div>
@@ -128,10 +131,10 @@ function movementHistory(entries: Transaction[]): MovementEvent[] {
 }
 
 /**
- * Folds the movement ledger into one line per equipment. "Out" is everything
- * that ever left, "In" is everything that came back, and the gap between them is
- * what is still outside — so a product that moved three times still takes one
- * row and the rest of the list stays visible.
+ * Folds the movement ledger into one line per equipment. The table's "Out"
+ * column is what is still outside, "In" is everything that came back, and the
+ * full history is kept for the detail panel — so a product that moved three
+ * times still takes one row and the rest of the list stays visible.
  */
 function groupMovements(entries: Transaction[], equipment: Equipment[]): MovementRow[] {
   const groups = new Map<string, Transaction[]>()
@@ -180,10 +183,9 @@ function groupMovements(entries: Transaction[], equipment: Equipment[]): Movemen
  * the movement is read where it happened.
  */
 function MovementPanel({ row, onClose }: { row: MovementRow; onClose: () => void }) {
-  const { categories, locations } = useStore()
+  const { stores } = useStore()
   const asset = row.asset
-  const category = categories.find((entry) => entry.id === asset?.categoryId)
-  const location = locations.find((entry) => entry.id === asset?.locationId)
+  const store = stores.find((entry) => entry.id === asset?.storeId)
   const outs = row.history.filter((event) => event.direction === "OUT").length
   const ins = row.history.length - outs
 
@@ -215,12 +217,11 @@ function MovementPanel({ row, onClose }: { row: MovementRow; onClose: () => void
         <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           <Detail label="Asset tag">{asset?.assetTag ?? "—"}</Detail>
           <Detail label="Serial number">{asset?.serialNumber || "—"}</Detail>
-          <Detail label="Category">{category?.name ?? "—"}</Detail>
-          <Detail label="Stored at">{location?.name ?? "—"}</Detail>
+          <Detail label="Store">{store?.name ?? "—"}</Detail>
           <Detail label="Movements">{row.entries.length}</Detail>
-          <Detail label="Still outside">{row.outside}</Detail>
-          <Detail label="Total out">{row.outQty}</Detail>
-          <Detail label="Total in">{row.inQty}</Detail>
+          <Detail label="Still outside">{row.outside} {asset?.unit}</Detail>
+          <Detail label="Total out">{row.outQty} {asset?.unit}</Detail>
+          <Detail label="Total in">{row.inQty} {asset?.unit}</Detail>
           <Detail label="Issued to">{row.recipients || "—"}</Detail>
           <Detail label="Issued by">{row.issuedBy || "—"}</Detail>
           <Detail label="Last out">{row.lastOut}</Detail>
@@ -233,7 +234,7 @@ function MovementPanel({ row, onClose }: { row: MovementRow; onClose: () => void
           <Detail label="Condition in">
             {row.conditionIn ? <ConditionBadge condition={row.conditionIn} /> : <span className="text-slate-400">Pending</span>}
           </Detail>
-          <div className="col-span-full border-b border-slate-200 py-1.5">
+          <div className="col-span-full border-b border-slate-200 py-2">
             <dt className="text-[10px] font-normal uppercase tracking-wider text-slate-400">Latest notes</dt>
             <dd className="mt-0.5 whitespace-pre-line break-words text-[11px] font-normal text-slate-700">{row.notes || "—"}</dd>
           </div>
@@ -258,7 +259,7 @@ function MovementPanel({ row, onClose }: { row: MovementRow; onClose: () => void
                   {["#", "Movement date", "Type", "Qty", "Equipment", "Name", "Condition", "Notes"].map((label) => (
                     <th
                       key={label}
-                      className={`px-2 py-1.5 text-[10px] font-normal tracking-wider text-slate-400 uppercase ${label === "Qty" ? "text-right" : "text-left"}`}
+                      className={`px-2 py-2 text-[10px] font-normal tracking-wider text-slate-400 uppercase ${label === "Qty" ? "text-right" : "text-left"}`}
                     >
                       {label}
                     </th>
@@ -268,22 +269,25 @@ function MovementPanel({ row, onClose }: { row: MovementRow; onClose: () => void
               <tbody>
                 {row.history.map((event, index) => (
                   <tr key={event.key} className="border-b border-slate-200 last:border-b-0">
-                    <td className="w-8 px-2 py-1.5 align-middle font-mono text-[10px] tabular-nums text-slate-400">{index + 1}</td>
-                    <td className="px-2 py-1.5 align-middle whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-700">{event.date}</td>
-                    <td className="w-16 px-2 py-1.5 align-middle">
+                    <td className="w-8 px-2 py-2 align-middle font-mono text-[10px] tabular-nums text-slate-400">{index + 1}</td>
+                    <td className="px-2 py-2 align-middle whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-700">{event.date}</td>
+                    <td className="w-16 px-2 py-2 align-middle">
                       <DirectionBadge direction={event.direction} />
                     </td>
-                    <td className="w-14 px-2 py-1.5 text-right align-middle font-mono text-[11px] tabular-nums text-slate-700">{event.quantity}</td>
-                    <td className="max-w-[190px] px-2 py-1.5 align-middle text-[11px] text-slate-700">
+                    <td className="w-14 px-2 py-2 text-right align-middle font-mono text-[11px] tabular-nums text-slate-700">
+                      {event.quantity}
+                      <span className="ml-1 font-sans text-[10px] text-slate-400">{asset?.unit}</span>
+                    </td>
+                    <td className="max-w-[190px] px-2 py-2 align-middle text-[11px] text-slate-700">
                       <span className="block truncate" title={asset?.name}>{asset?.name ?? "—"}</span>
                     </td>
-                    <td className="max-w-[150px] px-2 py-1.5 align-middle text-[11px] text-slate-700">
+                    <td className="max-w-[150px] px-2 py-2 align-middle text-[11px] text-slate-700">
                       <span className="block truncate" title={event.person}>{event.person || "—"}</span>
                     </td>
-                    <td className="w-24 px-2 py-1.5 align-middle">
+                    <td className="w-24 px-2 py-2 align-middle">
                       <ConditionBadge condition={event.condition} />
                     </td>
-                    <td className="px-2 py-1.5 align-middle text-[11px] text-slate-500">
+                    <td className="px-2 py-2 align-middle text-[11px] text-slate-500">
                       <span className="block truncate" title={event.notes || event.detail}>{event.notes || event.detail}</span>
                     </td>
                   </tr>
@@ -353,30 +357,246 @@ function MovementDrop({ open, children }: { open: boolean; children: React.React
   )
 }
 
-export function TransactionsPage() {
+/**
+ * One store's register. The page itself is opened from that store in the
+ * sidebar, so the buttons here always act on this store's stock and never on
+ * another shelf. Foods never take equipment back: they carry a new arrival
+ * instead of a check-in.
+ */
+function StoreRegister({
+  store,
+  rows,
+  onCheckOut,
+  onArrival,
+  onCheckIn,
+  canCheckIn,
+  selected,
+  onToggleRow,
+  onToggleAll,
+  onClear,
+  detailKey,
+  onDetail,
+  describe,
+  tally,
+}: {
+  store: Store
+  rows: MovementRow[]
+  onCheckOut: () => void
+  onArrival: () => void
+  onCheckIn: () => void
+  canCheckIn: boolean
+  selected: string[]
+  onToggleRow: (key: string) => void
+  onToggleAll: (keys: string[]) => void
+  onClear: () => void
+  detailKey: string | null
+  onDetail: (key: string | null) => void
+  describe: (key: string) => string
+  tally: string
+}) {
+  const arrival = usesArrivals(store.slug)
+  const picked = selected.filter((id) => rows.some((row) => row.key === id))
+  const pickedEntries = rows
+    .filter((row) => picked.includes(row.key))
+    .flatMap((row) => row.entries.map((entry) => entry.id))
+  const { deleteRecords, canDelete } = useStore()
+
+  return (
+    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2.5">
+        <p className="text-[10px] font-normal text-slate-500">
+          {arrival
+            ? `What ${store.name} sends out, and the stock that arrives back in. ${tally || "No movement"} so far.`
+            : `Out of ${store.name} and back again, this shelf alone. ${tally || "No movement"} so far.`}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <DeleteSelectedButton
+            count={picked.length}
+            labels={picked.map(describe)}
+            title="Delete"
+            warning="This cannot be undone. Deleting an equipment row removes every check-out and check-in recorded for it, so its units count as never issued."
+            onConfirm={() => deleteRecords("movement", pickedEntries)}
+            onClear={() => {
+              onClear()
+              onDetail(null)
+            }}
+          />
+          <EmeraldButton onClick={onCheckOut}>
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            Check out
+          </EmeraldButton>
+          {arrival ? (
+            <EmeraldButton onClick={onArrival}>
+              <PackagePlus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              New arrival
+            </EmeraldButton>
+          ) : (
+            <EmeraldButton disabled={!canCheckIn} onClick={onCheckIn}>
+              <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              Check in
+            </EmeraldButton>
+          )}
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="px-3 py-6 text-center text-[11px] text-slate-500">
+          Nothing is checked out or checked in for {store.name} yet.
+        </p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              {canDelete ? (
+                <TableHead className={`${headClass} w-8 pr-0`}>
+                  <RowCheckbox
+                    checked={rows.length > 0 && picked.length === rows.length}
+                    onChange={() => onToggleAll(rows.map((row) => row.key))}
+                    label={`Select every equipment in ${store.name}`}
+                    disabled={rows.length === 0}
+                  />
+                </TableHead>
+              ) : null}
+              {["Direction", "Equipment", "Out", "In", "Issued to", "Date out", "Due / returned", "Condition", "Notes", ""].map((label) => (
+                <TableHead key={label || "action"} className={headClass}>{label}</TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const asset = row.asset
+              const allBack = row.outside === 0
+              return (
+                <React.Fragment key={row.key}>
+                  <TableRow className="border-slate-200 hover:bg-slate-50">
+                    {canDelete ? (
+                      <TableCell className="w-8 px-3 py-2.5">
+                        <RowCheckbox
+                          checked={selected.includes(row.key)}
+                          onChange={() => onToggleRow(row.key)}
+                          label={`Select every movement of ${asset?.name ?? "equipment"}`}
+                        />
+                      </TableCell>
+                    ) : null}
+                    <TableCell className={cellClass}>
+                      <DirectionBadge direction={allBack ? "IN" : "OUT"} />
+                    </TableCell>
+                    <TableCell className={cellClass}>
+                      <span className="text-slate-900">{asset?.name}</span>
+                    </TableCell>
+                    <TableCell className={monoClass} title="Units still outside">
+                      {row.outside}
+                      <span className="ml-1 font-sans text-[10px] text-slate-400">{asset?.unit}</span>
+                    </TableCell>
+                    <TableCell className={monoClass}>
+                      {row.inQty}
+                      <span className="ml-1 font-sans text-[10px] text-slate-400">{asset?.unit}</span>
+                    </TableCell>
+                    <TableCell className={cellClass}>{row.recipients}</TableCell>
+                    <TableCell className={monoClass}>{row.lastOut}</TableCell>
+                    <TableCell className={monoClass}>{row.dueOrBack}</TableCell>
+                    <TableCell className={cellClass}>
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        <ConditionBadge condition={row.conditionOut} />
+                        <span className="text-slate-400">→</span>
+                        {row.conditionIn ? <ConditionBadge condition={row.conditionIn} /> : <span className="text-[11px] font-normal text-slate-400">Pending</span>}
+                      </span>
+                    </TableCell>
+                    <TableCell className="max-w-[180px] px-3 py-2.5 text-[11px] font-normal text-slate-600">
+                      <span className="block truncate" title={row.notes || undefined}>{row.notes || "—"}</span>
+                    </TableCell>
+                    <TableCell className="px-3 py-2.5 text-right">
+                      <span className="inline-flex items-center gap-1">
+                        {allBack ? null : (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            className="h-7 rounded-md px-2 text-[11px] font-normal text-slate-600"
+                            onClick={onCheckIn}
+                          >
+                            Check in
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          className="h-7 rounded-md px-1.5 text-slate-500"
+                          aria-expanded={detailKey === row.key}
+                          aria-label={`${detailKey === row.key ? "Close" : "Open"} every recorded detail for ${asset?.name ?? "this equipment"}`}
+                          title={detailKey === row.key ? "Hide the record" : "See every detail"}
+                          onClick={() => onDetail(detailKey === row.key ? null : row.key)}
+                        >
+                          <Eye className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                        </Button>
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                  {/* The record itself, as the row straight under the tapped
+                      one: it rolls down and pushes the rest of the register
+                      with it, so the equipment above stays in view and
+                      nothing is covered. */}
+                  <TableRow className="border-b-0 hover:bg-transparent">
+                    <TableCell colSpan={canDelete ? 11 : 10} className="p-0">
+                      <MovementDrop open={detailKey === row.key}>
+                        <MovementPanel row={row} onClose={() => onDetail(null)} />
+                      </MovementDrop>
+                    </TableCell>
+                  </TableRow>
+                </React.Fragment>
+              )
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  )
+}
+
+export function TransactionsPage({ slug }: { slug: string }) {
   const searchParams = useSearchParams()
-  const { transactions, equipment, session, deleteRecords } = useStore()
-  const canWrite = session?.role !== "VIEWER"
+  const { transactions, equipment, stores } = useStore()
   const assetId = searchParams.get("asset") ?? ""
   const [query, setQuery] = useSyncedState(searchParams.get("q") ?? "")
   const [direction, setDirection] = React.useState("all")
   const [onDate, setOnDate] = React.useState("")
+  const [itemFilter, setItemFilter] = React.useState("all")
   const [issueOpen, setIssueOpen] = React.useState(false)
+  const [arrivalOpen, setArrivalOpen] = React.useState(false)
   const [returnOpen, setReturnOpen] = React.useState(false)
   const [returning, setReturning] = React.useState<Transaction | null>(null)
   // The eye opens one equipment directly under its own row, so the list stays
-  // the list and the whole record is read one product after another without
-  // leaving the register.
+  // the list and the whole record is read one product at a time.
   const [detailKey, setDetailKey] = React.useState<string | null>(null)
   // Delete works from ticked boxes, so nothing can be removed by a stray click
   // in the row itself.
   const { selected, toggle, toggleAll, clear } = useSelection()
-
   const focused = equipment.find((item) => item.id === assetId)
-  const scoped = assetId ? transactions.filter((item) => item.equipmentId === assetId) : transactions
-  const totalOut = scoped.reduce((sum, item) => sum + item.quantity, 0)
-  const totalIn = scoped.filter((item) => item.returnedOn).reduce((sum, item) => sum + item.quantity, 0)
-  const currentlyOutside = scoped.filter((item) => !item.returnedOn).reduce((sum, item) => sum + item.quantity, 0)
+
+  // The page answers for one store only. Which shelf is settled by the address
+  // the sidebar links to, so a check-out can never be booked against another
+  // store's stock and two stores never share one list.
+  const pageStore = stores.find((entry) => entry.slug === slug)
+  const storeId = pageStore?.id ?? "none"
+  // The products filed under this store, so the register can be narrowed to one
+  // of them instead of hunting through every line it holds.
+  const storeItems = equipment.filter((item) => item.storeId === storeId)
+  const storeOf = (equipmentId: string) => equipment.find((item) => item.id === equipmentId)?.storeId ?? ""
+
+  // A store holds kilos, litres and pieces at the same time, so every unit is
+  // totalled on its own line instead of being added into one mixed figure.
+  const tally = (entries: Transaction[]) => {
+    const byUnit = new Map<string, number>()
+    for (const entry of entries) {
+      const unit = equipment.find((item) => item.id === entry.equipmentId)?.unit ?? ""
+      byUnit.set(unit, (byUnit.get(unit) ?? 0) + entry.quantity)
+    }
+    return [...byUnit.entries()]
+      .sort((left, right) => left[0].localeCompare(right[0]))
+      .map(([unit, quantity]) => `${quantity} ${unit}`.trim())
+      .join(" · ")
+  }
 
   const matchesFilters = (item: Transaction) => {
     const asset = equipment.find((entry) => entry.id === item.equipmentId)
@@ -384,196 +604,140 @@ export function TransactionsPage() {
       .join(" ")
       .toLowerCase()
     if (query.trim() && !haystack.includes(query.trim().toLowerCase())) return false
+    if (itemFilter !== "all" && item.equipmentId !== itemFilter) return false
     if (direction === "out" && item.returnedOn) return false
     if (direction === "in" && !item.returnedOn) return false
     if (onDate && item.issuedOn !== onDate && item.returnedOn !== onDate) return false
     return true
   }
 
-  // The filters decide which equipment rows show; the Out/In numbers on a row
-  // stay whole, so a row never reports half of its own history.
+  // Every movement of this store, folded one row per equipment.
+  const scoped = transactions.filter(
+    (item) =>
+      storeOf(item.equipmentId) === storeId && (assetId ? item.equipmentId === assetId : true),
+  )
   const rows = groupMovements(scoped, equipment).filter((row) => row.entries.some(matchesFilters))
 
-  // Only rows still on screen count, so a filter cannot leave a hidden row queued.
-  const picked = selected.filter((id) => rows.some((row) => row.key === id))
-  // Ticking an equipment row stands for every movement recorded for that equipment.
-  const pickedEntries = rows
-    .filter((row) => picked.includes(row.key))
-    .flatMap((row) => row.entries.map((entry) => entry.id))
+  // The strip at the top answers for this store alone, never mixing units.
+  const outTally = tally(scoped)
+  const inTally = tally(scoped.filter((item) => item.returnedOn))
+  const outsideTally = tally(scoped.filter((item) => !item.returnedOn))
+
   const describe = (id: string) => {
     const row = rows.find((entry) => entry.key === id)
     if (!row) return id
     return `${row.asset?.assetTag ?? "—"} ${row.asset?.name ?? ""} · ${row.inQty} of ${row.outQty} back`
   }
 
+  if (!pageStore) {
+    return (
+      <div>
+        <PageIntro
+          title="Movement"
+          description="Pick a store from the Movement menu on the left."
+        />
+        <p className="rounded-lg border border-slate-200 bg-white px-3 py-8 text-center text-[12px] font-normal text-slate-500">
+          This store is not one the register knows.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div>
       <PageIntro
-        title="Check In & Check Out"
-        description={focused ? `${focused.name} check in and check out.` : "One list of what left the cage and what came back."}
+        title={`Movement · ${pageStore.name}`}
+        description={
+          focused
+            ? `${focused.name}, booked against ${pageStore.name} alone.`
+            : usesArrivals(pageStore.slug)
+              ? `Equipment out of ${pageStore.name}, and new stock booked in as it arrives.`
+              : `Equipment out of ${pageStore.name} and back in again, all on this store's own stock.`
+        }
       />
-      <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <section className="mb-3 overflow-hidden rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 px-3 py-2 text-[11px] font-normal text-slate-500">
-          <span>Total Out: <span className="font-mono text-[11px] font-normal tabular-nums text-slate-700">{totalOut}</span></span>
+          <span>Out: <span className="font-mono text-[11px] font-normal tabular-nums text-slate-700">{outTally || "0"}</span></span>
           <span className="text-slate-300">|</span>
-          <span>Total In: <span className="font-mono text-[11px] font-normal tabular-nums text-slate-700">{totalIn}</span></span>
+          <span>In: <span className="font-mono text-[11px] font-normal tabular-nums text-slate-700">{inTally || "0"}</span></span>
           <span className="text-slate-300">|</span>
-          <span>Currently Outside: <span className="font-mono text-[11px] font-normal tabular-nums text-slate-700">{currentlyOutside}</span></span>
+          <span>Still outside: <span className="font-mono text-[11px] font-normal tabular-nums text-slate-700">{outsideTally || "0"}</span></span>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchField value={query} onChange={setQuery} placeholder="Item, note, or recipient" />
-            <FilterSelect
-              value={direction}
-              onChange={setDirection}
-              options={[
-                { value: "all", label: "All" },
-                { value: "out", label: "Out" },
-                { value: "in", label: "In" },
-              ]}
-            />
-            <DateField value={onDate} onChange={setOnDate} />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <DeleteSelectedButton
-              count={picked.length}
-              labels={picked.map(describe)}
-              title="Delete"
-              warning="This cannot be undone. Deleting an equipment row removes every check-out and check-in recorded for it, so its units count as never issued."
-              disabled={!canWrite}
-              onConfirm={() => deleteRecords("movement", pickedEntries)}
-              onClear={() => {
-                clear()
-                setDetailKey(null)
-              }}
-            />
-            <EmeraldButton disabled={!canWrite} onClick={() => setIssueOpen(true)}>
-              <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-              Check Out (Issue)
-            </EmeraldButton>
-            <EmeraldButton disabled={!canWrite || currentlyOutside === 0} onClick={() => { setReturning(null); setReturnOpen(true) }}>
-              <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-              Check In (Return)
-            </EmeraldButton>
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+          <FilterSelect
+            value={storeItems.some((item) => item.id === itemFilter) ? itemFilter : "all"}
+            onChange={setItemFilter}
+            options={[
+              { value: "all", label: "All product items" },
+              ...storeItems.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+          />
+          <SearchField value={query} onChange={setQuery} placeholder="Item, note, or recipient" />
+          <DateField value={onDate} onChange={setOnDate} />
+          <div className="ml-auto flex items-center gap-1 rounded-md border border-slate-200 p-0.5">
+            {[
+              { value: "all", label: "All" },
+              { value: "out", label: "Out" },
+              { value: "in", label: "In" },
+            ].map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setDirection(option.value)}
+                aria-pressed={direction === option.value}
+                className={
+                  direction === option.value
+                    ? "h-6 rounded-sm bg-slate-900 px-2.5 text-[10px] font-normal text-white"
+                    : "h-6 rounded-sm px-2.5 text-[10px] font-normal text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                }
+              >
+                {option.label}
+              </button>
+            ))}
           </div>
         </div>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className={`${headClass} w-8 pr-0`}>
-                <RowCheckbox
-                  checked={rows.length > 0 && picked.length === rows.length}
-                  onChange={() => toggleAll(rows.map((row) => row.key))}
-                  label="Select every equipment in this list"
-                  disabled={!canWrite || rows.length === 0}
-                />
-              </TableHead>
-              {["Direction", "Equipment", "Out", "In", "Issued to", "Date out", "Due / returned", "Condition", "Notes", ""].map((label) => (
-                <TableHead key={label || "action"} className={headClass}>{label}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={11}>
-                  <EmptyState
-                    icon={ArrowLeftRight}
-                    title={transactions.length === 0 ? "No movement yet" : "Nothing matches these filters"}
-                    description={transactions.length === 0 ? "Check equipment out when it leaves, and check it in when it comes back." : "Try another name, note, or date."}
-                  />
-                </TableCell>
-              </TableRow>
-            ) : (
-              rows.map((row) => {
-                const asset = row.asset
-                const allBack = row.outside === 0
-                return (
-                  <React.Fragment key={row.key}>
-                    <TableRow className="border-slate-200 hover:bg-slate-50">
-                      <TableCell className="w-8 px-3 py-2">
-                        <RowCheckbox
-                          checked={selected.includes(row.key)}
-                          onChange={() => toggle(row.key)}
-                          label={`Select every movement of ${asset?.name ?? "equipment"}`}
-                          disabled={!canWrite}
-                        />
-                      </TableCell>
-                      <TableCell className={cellClass}>
-                        <DirectionBadge direction={allBack ? "IN" : "OUT"} />
-                      </TableCell>
-                      <TableCell className={cellClass}>
-                        <span className="text-slate-900">{asset?.name}</span>
-                      </TableCell>
-                      <TableCell className={monoClass}>{row.outQty}</TableCell>
-                      <TableCell className={monoClass}>{row.inQty}</TableCell>
-                      <TableCell className={cellClass}>{row.recipients}</TableCell>
-                      <TableCell className={monoClass}>{row.lastOut}</TableCell>
-                      <TableCell className={monoClass}>{row.dueOrBack}</TableCell>
-                      <TableCell className={cellClass}>
-                        <span className="inline-flex flex-wrap items-center gap-1">
-                          <ConditionBadge condition={row.conditionOut} />
-                          <span className="text-slate-400">→</span>
-                          {row.conditionIn ? <ConditionBadge condition={row.conditionIn} /> : <span className="text-[11px] font-normal text-slate-400">Pending</span>}
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-[180px] px-3 py-2 text-[11px] font-normal text-slate-600">
-                        <span className="block truncate" title={row.notes || undefined}>{row.notes || "—"}</span>
-                      </TableCell>
-                      <TableCell className="px-3 py-2 text-right">
-                        <span className="inline-flex items-center gap-1">
-                          {allBack ? null : (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              className="h-7 rounded-md px-2 text-[11px] font-normal text-slate-600"
-                              disabled={!canWrite}
-                              onClick={() => {
-                                setReturning(row.openEntry ?? null)
-                                setReturnOpen(true)
-                              }}
-                            >
-                              Check In
-                            </Button>
-                          )}
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            className="h-7 rounded-md px-1.5 text-slate-500"
-                            aria-expanded={detailKey === row.key}
-                            aria-label={`${detailKey === row.key ? "Close" : "Open"} every recorded detail for ${asset?.name ?? "this equipment"}`}
-                            title={detailKey === row.key ? "Hide the record" : "See every detail"}
-                            onClick={() => setDetailKey((current) => (current === row.key ? null : row.key))}
-                          >
-                            <Eye className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                          </Button>
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                    {/* The record itself, as the row straight under the tapped
-                        one: it rolls down and pushes the rest of the register
-                        with it, so the equipment above stays in view and
-                        nothing is covered. */}
-                    <TableRow className="border-b-0 hover:bg-transparent">
-                      <TableCell colSpan={11} className="p-0">
-                        <MovementDrop open={detailKey === row.key}>
-                          <MovementPanel row={row} onClose={() => setDetailKey(null)} />
-                        </MovementDrop>
-                      </TableCell>
-                    </TableRow>
-                  </React.Fragment>
-                )
-              })
-            )}
-          </TableBody>
-        </Table>
       </section>
 
-      <IssueEquipmentDialog open={issueOpen} onOpenChange={setIssueOpen} />
+      <StoreRegister
+        store={pageStore}
+        rows={rows}
+        onCheckOut={() => setIssueOpen(true)}
+        onArrival={() => setArrivalOpen(true)}
+        onCheckIn={() => {
+          setReturning(null)
+          setReturnOpen(true)
+        }}
+        canCheckIn={rows.some((row) => row.outside > 0)}
+        selected={selected}
+        onToggleRow={toggle}
+        onToggleAll={toggleAll}
+        onClear={clear}
+        detailKey={detailKey}
+        onDetail={setDetailKey}
+        describe={describe}
+        tally={tally(scoped)}
+      />
+
+      {selected.length > 0 ? (
+        <p className="mt-3 text-[10px] font-normal text-slate-500">
+          {selected.length} equipment rule{selected.length === 1 ? "" : "s"} ticked. Delete sits in the
+          toolbar above the list.
+        </p>
+      ) : null}
+
+      <IssueEquipmentDialog
+        open={issueOpen}
+        onOpenChange={setIssueOpen}
+        defaultStoreId={storeId}
+      />
+      <ArrivalDialog
+        open={arrivalOpen}
+        onOpenChange={setArrivalOpen}
+        defaultStoreId={storeId}
+      />
       <ReturnItemDialog
         transaction={returning}
+        defaultStoreId={storeId}
         open={returnOpen}
         onOpenChange={(open) => {
           setReturnOpen(open)

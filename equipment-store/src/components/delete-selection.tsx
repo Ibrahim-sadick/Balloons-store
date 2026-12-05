@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { Result } from "@/lib/types"
+import { useStore } from "@/lib/store"
 
 /**
  * Ticked rows for a delete. The pages keep the list and hand it over as-is; a
@@ -89,9 +90,14 @@ export function DeleteSelectedButton({
   onClear: () => void
   disabled?: boolean
 }) {
+  const { canDelete } = useStore()
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState("")
+
+  // Deleting belongs to the director's account alone, so every other sign-in
+  // never sees the control at all.
+  if (!canDelete) return null
 
   // After a partial failure the list can shrink to zero while the dialog still
   // has to stay up, otherwise the reason for the failure would vanish with it.

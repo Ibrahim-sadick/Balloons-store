@@ -5,8 +5,8 @@ import type {
   CheckReturn,
   Condition,
   Equipment,
-  Location,
   MaintenanceLog,
+  Store,
   User,
 } from "@prisma/client"
 import { fromDate, stamp } from "./http"
@@ -16,8 +16,8 @@ export type EquipmentDto = {
   id: string
   assetTag: string
   name: string
-  categoryId: string
-  locationId: string
+  storeId: string
+  categoryId: string | null
   serialNumber: string
   manufacturer: string
   model: string
@@ -26,6 +26,7 @@ export type EquipmentDto = {
   expectedReturn: string | null
   notes: string
   quantity: number
+  unit: string
   maintenanceQty: number
   status: "available" | "checked_out" | "maintenance"
 }
@@ -39,8 +40,8 @@ export function toEquipmentDto(
     id: equipment.id,
     assetTag: equipment.assetTag,
     name: equipment.name,
-    categoryId: equipment.categoryId,
-    locationId: equipment.locationId,
+    storeId: equipment.storeId,
+    categoryId: equipment.categoryId ?? null,
     serialNumber: equipment.serialNumber ?? "",
     manufacturer: equipment.manufacturer ?? "",
     model: equipment.model ?? "",
@@ -49,6 +50,7 @@ export function toEquipmentDto(
     expectedReturn,
     notes: equipment.notes,
     quantity: equipment.quantity,
+    unit: equipment.unit,
     maintenanceQty: stock.maintenance,
     status: statusFor(stock),
   }
@@ -149,13 +151,13 @@ export function toActivityDto(event: ActivityEvent) {
 }
 
 export function toUserDto(user: User) {
-  return { id: user.id, name: user.name, email: user.email, role: user.role }
+  return { id: user.id, name: user.name, email: user.email, canDelete: user.canDelete }
+}
+
+export function toStoreDto(store: Store) {
+  return { id: store.id, name: store.name, code: store.code, slug: store.slug }
 }
 
 export function toCategoryDto(category: Category) {
-  return { id: category.id, name: category.name, code: category.code }
-}
-
-export function toLocationDto(location: Location) {
-  return { id: location.id, name: location.name, code: location.code, zone: location.zone ?? "" }
+  return { id: category.id, name: category.name }
 }

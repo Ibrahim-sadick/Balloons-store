@@ -11,12 +11,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum Role {
-  ADMIN
-  STOREKEEPER
-  VIEWER
-}
-
 enum Condition {
   New
   Excellent
@@ -45,30 +39,37 @@ model User {
   name         String
   email        String          @unique
   passwordHash String          @map("password_hash")
-  role         Role            @default(STOREKEEPER)
+  /// One capability, not a role: every signed-in account runs the store, but
+  /// only the director's account may remove records.
+  canDelete    Boolean         @default(false) @map("can_delete")
+  /// Bumped to end every session this account holds; tokens carry the value.
+  tokenVersion Int             @default(1) @map("token_version")
   createdAt    DateTime        @default(now()) @map("created_at")
   activity     ActivityEvent[]
 
   @@map("users")
 }
 
+// A store the company keeps stock in. The seven the shop ships with are seeded
+// once; more can be added from Settings, and an item belongs to exactly one.
+model Store {
+  id        String      @id @default(cuid())
+  name      String      @unique
+  code      String      @unique
+  slug      String      @unique
+  equipment Equipment[]
+
+  @@map("stores")
+}
+
+// A shelf label the storekeeper adds in Settings. Optional: an item filed under
+// no category still belongs to its store and is counted with the rest.
 model Category {
   id        String      @id @default(cuid())
   name      String      @unique
-  code      String      @unique
   equipment Equipment[]
 
   @@map("categories")
-}
-
-model Location {
-  id        String      @id @default(cuid())
-  name      String      @unique
-  code      String      @unique
-  zone      String?
-  equipment Equipment[]
-
-  @@map("locations")
 }
 
 // One row per physical asset line. `quantity` is the number of units owned.
@@ -84,19 +85,20 @@ model Equipment {
   acquiredOn   DateTime  @db.Date @map("acquired_on")
   notes        String    @db.Text
   quantity     Int       @default(1)
-  categoryId   String    @map("category_id")
-  locationId   String    @map("location_id")
+  unit         String    @default("pcs")
+  storeId      String    @map("store_id")
+  categoryId   String?   @map("category_id")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  category    Category         @relation(fields: [categoryId], references: [id])
-  location    Location         @relation(fields: [locationId], references: [id])
+  store       Store            @relation(fields: [storeId], references: [id])
+  category    Category?        @relation(fields: [categoryId], references: [id])
   checkouts   Checkout[]
   maintenance MaintenanceLog[]
 
   @@index([name])
+  @@index([storeId])
   @@index([categoryId])
-  @@index([locationId])
   @@map("equipment")
 }
 

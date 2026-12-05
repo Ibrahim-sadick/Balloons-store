@@ -4,13 +4,14 @@ import { prisma } from "../db"
 import { asyncHandler, today, toDate } from "../http"
 import { badRequest, conflict, notFound } from "../errors"
 import {
+  arrivalSchema,
   createEquipmentSchema,
   importSchema,
   parseBody,
   updateEquipmentSchema,
   type ImportRow,
 } from "../validation"
-import { requireAuth, requireWriter } from "../auth"
+import { requireAuth, requireDeleteAccess } from "../auth"
 import {
   lockEquipment,
   nextSequence,
@@ -21,58 +22,43 @@ import {
 } from "../stock"
 import { toEquipmentDto } from "../dto"
 import { listEquipment } from "../register"
-import { codeFromName, sentenceCase, tidyLabel } from "../text"
+import { tidyLabel } from "../text"
 
 export const equipmentRouter = Router()
 equipmentRouter.use(requireAuth)
 
 const CONDITIONS: Condition[] = ["New", "Excellent", "Good", "Fair", "Poor", "Damaged"]
 
-async function resolveCategory(db: Db, input: { categoryId?: string; categoryName?: string }) {
-  if (input.categoryId) {
-    const found = await db.category.findUnique({ where: { id: input.categoryId } })
+/**
+ * An item is filed under a store that exists rather than under a name typed at
+ * the time: a free-text store would quietly split the stock across "Mechanics"
+ * and "Mechanics store". New stores are added in Settings.
+ */
+async function resolveStore(db: Db, input: { storeId?: string; storeName?: string }) {
+  if (input.storeId) {
+    const found = await db.store.findUnique({ where: { id: input.storeId } })
     if (found) return found
   }
-  const name = input.categoryName?.trim()
-  if (!name) throw badRequest("Enter a category for this asset.")
-  const existing = await db.category.findFirst({ where: { name } })
-  if (existing) return existing
-
-  const taken = new Set((await db.category.findMany({ select: { code: true } })).map((entry) => entry.code))
-  const base = codeFromName(name)
-  let code = base
-  let suffix = 1
-  while (taken.has(code)) {
-    code = `${base.slice(0, 3)}${suffix}`.slice(0, 6)
-    suffix += 1
+  const name = input.storeName?.trim().toLowerCase()
+  if (name) {
+    // Seven rows, so an exact name or slug match is cheaper than a query per row
+    // and does not depend on the column collation.
+    const stores = await db.store.findMany()
+    const match = stores.find(
+      (store) => store.name.toLowerCase() === name || store.slug.toLowerCase() === name,
+    )
+    if (match) return match
   }
-  return db.category.create({ data: { name: sentenceCase(name), code } })
+  throw badRequest("Choose the store this item belongs to.")
 }
 
-async function resolveLocation(
-  db: Db,
-  input: { locationId?: string; locationName?: string; locationZone?: string },
-) {
-  if (input.locationId) {
-    const found = await db.location.findUnique({ where: { id: input.locationId } })
-    if (found) return found
-  }
-  const name = input.locationName?.trim()
-  if (!name) throw badRequest("Enter a home location for this asset.")
-  const existing = await db.location.findFirst({ where: { name } })
-  if (existing) return existing
-
-  const taken = new Set((await db.location.findMany({ select: { code: true } })).map((entry) => entry.code))
-  const base = codeFromName(name)
-  let code = base
-  let suffix = 1
-  while (taken.has(code)) {
-    code = `${base.slice(0, 3)}${suffix}`.slice(0, 6)
-    suffix += 1
-  }
-  return db.location.create({
-    data: { name: sentenceCase(name), code, zone: input.locationZone?.trim() || null },
-  })
+/** An optional shelf label; an empty or missing id files the item uncategorised. */
+async function resolveCategory(db: Db, categoryId: string | null | undefined) {
+  const id = categoryId?.trim()
+  if (!id) return null
+  const found = await db.category.findUnique({ where: { id } })
+  if (!found) throw badRequest("That category no longer exists. Pick another one.")
+  return found.id
 }
 
 async function uniqueSerial(db: Db, serial: string | undefined, ignoreId?: string) {
@@ -89,9 +75,9 @@ type PreparedImportRow = {
   line: number
   name: string
   quantity: number
+  unit: string
   serial: string
-  categoryName: string
-  locationName: string
+  storeName: string
   manufacturer: string
   model: string
   condition: Condition
@@ -126,8 +112,8 @@ function prepareImport(rows: ImportRow[]): {
       })
       continue
     }
-    if (!row.categoryName || !row.locationName) {
-      skipped.push({ line: row.line, message: "Category and location are required." })
+    if (!row.storeName) {
+      skipped.push({ line: row.line, message: "Choose the store this item belongs to." })
       continue
     }
 
@@ -156,9 +142,9 @@ function prepareImport(rows: ImportRow[]): {
       line: row.line,
       name: tidyLabel(row.name),
       quantity,
+      unit: row.unit.trim() || "pcs",
       serial,
-      categoryName: row.categoryName,
-      locationName: row.locationName,
+      storeName: row.storeName,
       manufacturer: row.manufacturer ? tidyLabel(row.manufacturer) : "",
       model: row.model,
       condition:
@@ -180,14 +166,13 @@ equipmentRouter.get(
 
 equipmentRouter.post(
   "/",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const input = parseBody(createEquipmentSchema, req.body)
     const actor = req.user!
 
     const created = await prisma.$transaction(async (tx) => {
-      const category = await resolveCategory(tx, input)
-      const location = await resolveLocation(tx, input)
+      const store = await resolveStore(tx, input)
+      const categoryId = await resolveCategory(tx, input.categoryId)
       const serial = await uniqueSerial(tx, input.serialNumber)
       const assetTag = `BLN-${await nextSequence(tx, "assetTag", 10000)}`
 
@@ -195,8 +180,8 @@ equipmentRouter.post(
         data: {
           assetTag,
           name: input.name,
-          categoryId: category.id,
-          locationId: location.id,
+          storeId: store.id,
+          categoryId,
           serialNumber: serial,
           manufacturer: input.manufacturer?.trim() || null,
           model: input.model?.trim() || null,
@@ -204,13 +189,14 @@ equipmentRouter.post(
           acquiredOn: toDate(input.acquiredOn || today()),
           notes: input.notes?.trim() ?? "",
           quantity: input.quantity,
+          unit: input.unit,
         },
       })
 
       await recordActivity(tx, {
         actorId: actor.id,
         actorName: actor.name,
-        summary: `Added ${item.quantity} ${item.name} to the register as ${item.assetTag}.`,
+        summary: `Added ${item.quantity} ${item.unit} of ${item.name} to ${store.name} as ${item.assetTag}.`,
         equipmentId: item.id,
       })
 
@@ -226,7 +212,6 @@ equipmentRouter.post(
 
 equipmentRouter.patch(
   "/:id",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const id = req.params.id
     const patch = parseBody(updateEquipmentSchema, req.body)
@@ -245,14 +230,13 @@ equipmentRouter.patch(
         }
       }
 
-      if (patch.categoryId) {
-        const category = await tx.category.findUnique({ where: { id: patch.categoryId } })
-        if (!category) throw notFound("That category no longer exists.")
+      if (patch.storeId) {
+        const store = await tx.store.findUnique({ where: { id: patch.storeId } })
+        if (!store) throw notFound("That store no longer exists.")
       }
-      if (patch.locationId) {
-        const location = await tx.location.findUnique({ where: { id: patch.locationId } })
-        if (!location) throw notFound("That location no longer exists.")
-      }
+
+      const categoryId =
+        patch.categoryId !== undefined ? await resolveCategory(tx, patch.categoryId) : undefined
 
       const serial =
         patch.serialNumber !== undefined ? await uniqueSerial(tx, patch.serialNumber, id) : undefined
@@ -261,8 +245,8 @@ equipmentRouter.patch(
         where: { id },
         data: {
           ...(patch.name !== undefined ? { name: patch.name } : {}),
-          ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
-          ...(patch.locationId !== undefined ? { locationId: patch.locationId } : {}),
+          ...(patch.storeId !== undefined ? { storeId: patch.storeId } : {}),
+          ...(categoryId !== undefined ? { categoryId } : {}),
           ...(serial !== undefined ? { serialNumber: serial } : {}),
           ...(patch.manufacturer !== undefined
             ? { manufacturer: patch.manufacturer.trim() || null }
@@ -272,6 +256,7 @@ equipmentRouter.patch(
           ...(patch.acquiredOn !== undefined ? { acquiredOn: toDate(patch.acquiredOn) } : {}),
           ...(patch.notes !== undefined ? { notes: patch.notes.trim() } : {}),
           ...(patch.quantity !== undefined ? { quantity: patch.quantity } : {}),
+          ...(patch.unit !== undefined ? { unit: patch.unit } : {}),
         },
       })
 
@@ -290,9 +275,44 @@ equipmentRouter.patch(
   }),
 )
 
+/**
+ * New stock arriving. Foods never come back as a check-in — they are used up —
+ * so more of the same line is booked in here. The units are added to the line
+ * and the arrival is written to the activity trail with its own date.
+ */
+equipmentRouter.post(
+  "/:id/arrival",
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id)
+    const input = parseBody(arrivalSchema, req.body)
+    const actor = req.user!
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await lockEquipment(tx, id)
+      const item = await tx.equipment.update({
+        where: { id },
+        data: { quantity: { increment: input.quantity } },
+        include: { store: true },
+      })
+
+      const note = input.notes?.trim()
+      await recordActivity(tx, {
+        actorId: actor.id,
+        actorName: actor.name,
+        summary: `Received ${input.quantity} ${item.unit} of ${item.name} in ${item.store.name} on ${input.arrivedOn}.${note ? ` ${note}` : ""}`,
+        equipmentId: item.id,
+      })
+
+      const stock = await stockFor(tx, item.id, item.quantity)
+      return { item, stock }
+    })
+
+    res.status(201).json({ ok: true, equipment: toEquipmentDto(updated.item, updated.stock) })
+  }),
+)
+
 equipmentRouter.post(
   "/import",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const { rows } = parseBody(importSchema, req.body)
     const actor = req.user!
@@ -311,6 +331,15 @@ equipmentRouter.post(
       }
     }
 
+    // Store names come from the stores in Settings, so an unknown one is
+    // reported against its line instead of aborting the whole file halfway through.
+    const stores = await prisma.store.findMany()
+    const storeIds = new Map<string, string>()
+    for (const store of stores) {
+      storeIds.set(store.name.toLowerCase(), store.id)
+      storeIds.set(store.slug.toLowerCase(), store.id)
+    }
+
     const accepted = candidates.filter((row) => {
       if (row.serial && onRegister.has(row.serial.toLowerCase())) {
         skipped.push({
@@ -319,40 +348,27 @@ equipmentRouter.post(
         })
         return false
       }
+      if (!storeIds.has(row.storeName.trim().toLowerCase())) {
+        skipped.push({
+          line: row.line,
+          message: `"${row.storeName}" is not one of the stores. Use the exact store name, or add the store in Settings first.`,
+        })
+        return false
+      }
       return true
     })
     skipped.sort((left, right) => left.line - right.line)
 
-    let addedUnits = 0
-
     await prisma.$transaction(
       async (tx) => {
-        // Categories and locations repeat across rows, so each name is resolved once.
-        const categoryIds = new Map<string, string>()
-        const locationIds = new Map<string, string>()
-
         for (const row of accepted) {
-          const categoryKey = row.categoryName.toLowerCase()
-          let categoryId = categoryIds.get(categoryKey)
-          if (!categoryId) {
-            categoryId = (await resolveCategory(tx, { categoryName: row.categoryName })).id
-            categoryIds.set(categoryKey, categoryId)
-          }
-
-          const locationKey = row.locationName.toLowerCase()
-          let locationId = locationIds.get(locationKey)
-          if (!locationId) {
-            locationId = (await resolveLocation(tx, { locationName: row.locationName })).id
-            locationIds.set(locationKey, locationId)
-          }
-
+          const storeId = storeIds.get(row.storeName.trim().toLowerCase())!
           const assetTag = `BLN-${await nextSequence(tx, "assetTag", 10000)}`
           await tx.equipment.create({
             data: {
               assetTag,
               name: row.name,
-              categoryId,
-              locationId,
+              storeId,
               serialNumber: row.serial || null,
               manufacturer: row.manufacturer || null,
               model: row.model || null,
@@ -360,18 +376,19 @@ equipmentRouter.post(
               acquiredOn: toDate(row.acquiredOn),
               notes: row.notes,
               quantity: row.quantity,
+              unit: row.unit,
             },
           })
-
-          addedUnits += row.quantity
         }
 
         if (accepted.length > 0) {
-          const totals = await tx.equipment.aggregate({ _sum: { quantity: true } })
+          // Counted in items, not in units: one file can hold kilos, litres and
+          // pieces, and those are never added together.
+          const registerCount = await tx.equipment.count()
           await recordActivity(tx, {
             actorId: actor.id,
             actorName: actor.name,
-            summary: `Uploaded ${addedUnits} units from CSV. The register now has ${totals._sum.quantity ?? 0}.`,
+            summary: `Uploaded ${accepted.length} item${accepted.length === 1 ? "" : "s"} from CSV. The register now has ${registerCount}.`,
           })
         }
       },
@@ -379,12 +396,12 @@ equipmentRouter.post(
       { maxWait: 10_000, timeout: 120_000 },
     )
 
-    const totals = await prisma.equipment.aggregate({ _sum: { quantity: true } })
+    const registerCount = await prisma.equipment.count()
 
     res.json({
       ok: true,
-      added: addedUnits,
-      total: totals._sum.quantity ?? 0,
+      added: accepted.length,
+      total: registerCount,
       skipped,
     })
   }),
@@ -398,7 +415,7 @@ equipmentRouter.post(
  */
 equipmentRouter.delete(
   "/:id",
-  requireWriter,
+  requireDeleteAccess,
   asyncHandler(async (req, res) => {
     const actor = req.user!
     const id = String(req.params.id)

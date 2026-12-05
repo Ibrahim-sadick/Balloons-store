@@ -3,7 +3,7 @@ import { prisma } from "../db"
 import { asyncHandler, toDate } from "../http"
 import { badRequest, notFound } from "../errors"
 import { completeMaintenanceSchema, createMaintenanceSchema, parseBody } from "../validation"
-import { requireAuth, requireWriter } from "../auth"
+import { requireAuth, requireDeleteAccess } from "../auth"
 import { lockEquipment, nextSequence, recordActivity, stockFor } from "../stock"
 import { toMaintenanceDto } from "../dto"
 
@@ -32,7 +32,6 @@ maintenanceRouter.get(
 
 maintenanceRouter.post(
   "/",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const input = parseBody(createMaintenanceSchema, req.body)
     const actor = req.user!
@@ -79,7 +78,6 @@ maintenanceRouter.post(
 
 maintenanceRouter.post(
   "/:id/complete",
-  requireWriter,
   asyncHandler(async (req, res) => {
     const input = parseBody(completeMaintenanceSchema, req.body)
     const actor = req.user!
@@ -122,7 +120,7 @@ maintenanceRouter.post(
 /** Removes one repair log. An in-progress log that goes away releases its units. */
 maintenanceRouter.delete(
   "/:id",
-  requireWriter,
+  requireDeleteAccess,
   asyncHandler(async (req, res) => {
     const actor = req.user!
     const id = String(req.params.id)
